@@ -75,6 +75,26 @@ type Algorithm struct {
 	QuantumVulnerable bool   `json:"quantum_vulnerable,omitempty"`
 	Status            Status `json:"status"`
 	Note              string `json:"note,omitempty"` // why it's legacy or weak, or what it is
+	// Kind says what a TLS cipher suite is made of ("TLS 1.2 suite:
+	// RSA key exchange (no forward secrecy), AES-128-GCM"); "" for the
+	// rest, whose family says it.
+	Kind string `json:"kind,omitempty"`
+}
+
+// FamilyNames name each family for people.
+var FamilyNames = map[Family]string{
+	FamilyRSA: "RSA", FamilyDSA: "DSA", FamilyECDSA: "ECDSA", FamilyEdDSA: "EdDSA", FamilyDH: "Diffie-Hellman",
+	FamilyECDH: "Elliptic-curve Diffie-Hellman", FamilyLatticeCyc: "Lattice (ML-KEM, ML-DSA)", FamilyLatticeNTR: "Lattice (NTRU Prime)",
+	FamilyHashBased: "Hash-based", FamilySymmetric: "Symmetric cipher", FamilyMAC: "MAC", FamilyHash: "Hash",
+	FamilyProtocol: "Protocol version", FamilyUnknown: "Unknown",
+}
+
+// What says what a is: its Kind, or its family's name.
+func (a Algorithm) What() string {
+	if a.Kind != "" {
+		return a.Kind
+	}
+	return FamilyNames[a.Family]
 }
 
 type entry struct {
@@ -83,6 +103,7 @@ type entry struct {
 	pq     bool // post-quantum (hybrid or pure)
 	status Status
 	note   string
+	kind   string
 }
 
 var (
@@ -142,7 +163,7 @@ var catalog = map[string]entry{
 	"umac-64-etm@openssh.com":       {family: FamilyMAC, pq: true, status: StatusLegacy, note: "64-bit tag"},
 	"umac-128@openssh.com":          {family: FamilyMAC, pq: true},
 	"umac-128-etm@openssh.com":      {family: FamilyMAC, pq: true},
-	"hmac-sha1":                     {family: FamilyMAC, status: StatusWeak, note: "SHA-1 MAC, encrypt-and-MAC"},
+	"hmac-sha1":                     {family: FamilyMAC, status: StatusLegacy, note: "SHA-1 based: HMAC-SHA1 isn't broken, but it's on the way out (OpenSSH still offers it by default)"},
 	"hmac-sha1-96":                  {family: FamilyMAC, status: StatusWeak, note: "truncated SHA-1 MAC"},
 	"hmac-sha1-etm@openssh.com":     {family: FamilyMAC, status: StatusLegacy, note: "SHA-1 based"},
 	"hmac-sha1-96-etm@openssh.com":  {family: FamilyMAC, status: StatusWeak, note: "truncated SHA-1 MAC"},
@@ -263,7 +284,7 @@ func Lookup(name string) Algorithm {
 }
 
 func (a Algorithm) with(e entry) Algorithm {
-	a.Family, a.Hybrid, a.PostQuantum, a.Note = e.family, e.hybrid, e.pq, e.note
+	a.Family, a.Hybrid, a.PostQuantum, a.Note, a.Kind = e.family, e.hybrid, e.pq, e.note, e.kind
 	if e.status != "" {
 		a.Status = e.status
 	}
@@ -306,26 +327,63 @@ func tlsCipher(name string) (entry, bool) {
 	u := strings.ToUpper(name)
 	if strings.HasPrefix(u, "TLS_") {
 		if strings.Contains(u, "_GCM_") || strings.Contains(u, "CHACHA20") || strings.Contains(u, "_CCM") {
-			return entry{family: FamilySymmetric, pq: true}, true
+			return entry{family: FamilySymmetric, pq: true, kind: "TLS 1.3 suite: " + suiteCipher(u)}, true
 		}
 		return entry{}, false
 	}
 	if !strings.Contains(u, "-") || strings.ContainsAny(u, " ,:") {
 		return entry{}, false
 	}
+	kex := "ECDHE key exchange"
+	switch {
+	case strings.HasPrefix(u, "DHE-") || strings.HasPrefix(u, "EDH-"):
+		kex = "DHE key exchange"
+	case !strings.HasPrefix(u, "ECDHE-"):
+		kex = "RSA key exchange (no forward secrecy)"
+	}
+	kind := "TLS 1.2 suite: " + kex + ", " + suiteCipher(u)
 	switch {
 	case strings.Contains(u, "RC4"):
-		return entry{family: FamilySymmetric, status: StatusWeak, note: "RC4 is broken"}, true
+		return entry{family: FamilySymmetric, status: StatusWeak, note: "RC4 is broken", kind: kind}, true
 	case strings.Contains(u, "DES-CBC3") || strings.Contains(u, "3DES") || strings.Contains(u, "-DES-"):
-		return entry{family: FamilySymmetric, status: StatusWeak, note: "3DES: 64-bit blocks (Sweet32)"}, true
+		return entry{family: FamilySymmetric, status: StatusWeak, note: "3DES: 64-bit blocks (Sweet32)", kind: kind}, true
 	case strings.Contains(u, "NULL") || strings.Contains(u, "EXP-") || strings.Contains(u, "EXPORT"):
-		return entry{family: FamilySymmetric, status: StatusWeak, note: "no encryption, or export-grade"}, true
+		return entry{family: FamilySymmetric, status: StatusWeak, note: "no encryption, or export-grade", kind: kind}, true
 	case !strings.HasPrefix(u, "ECDHE-") && !strings.HasPrefix(u, "DHE-") && (strings.Contains(u, "AES") || strings.Contains(u, "CAMELLIA") || strings.Contains(u, "ARIA")):
-		return entry{family: FamilyRSA, status: StatusLegacy, note: "RSA key exchange: no forward secrecy"}, true
+		return entry{family: FamilyRSA, status: StatusLegacy, note: "RSA key exchange: no forward secrecy", kind: kind}, true
 	case strings.Contains(u, "AES") || strings.Contains(u, "CHACHA20") || strings.Contains(u, "CAMELLIA") || strings.Contains(u, "ARIA"):
-		return entry{family: FamilySymmetric, pq: true}, true
+		return entry{family: FamilySymmetric, pq: true, kind: kind}, true
 	}
 	return entry{}, false
+}
+
+// suiteCipher is the bulk cipher in an upper-case suite name.
+func suiteCipher(u string) string {
+	switch {
+	case strings.Contains(u, "CHACHA20"):
+		return "ChaCha20-Poly1305"
+	case strings.Contains(u, "AES128-GCM") || strings.Contains(u, "AES_128_GCM"):
+		return "AES-128-GCM"
+	case strings.Contains(u, "AES256-GCM") || strings.Contains(u, "AES_256_GCM"):
+		return "AES-256-GCM"
+	case strings.Contains(u, "CCM"):
+		return "AES-CCM"
+	case strings.Contains(u, "AES128"):
+		return "AES-128-CBC"
+	case strings.Contains(u, "AES256"):
+		return "AES-256-CBC"
+	case strings.Contains(u, "CAMELLIA"):
+		return "Camellia-CBC"
+	case strings.Contains(u, "ARIA"):
+		return "ARIA"
+	case strings.Contains(u, "DES-CBC3") || strings.Contains(u, "3DES"):
+		return "3DES"
+	case strings.Contains(u, "RC4"):
+		return "RC4"
+	case strings.Contains(u, "NULL"):
+		return "no encryption"
+	}
+	return "other cipher"
 }
 
 // KeyName is a key's catalog name: "RSA-2048", or the bare type when the

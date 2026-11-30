@@ -886,6 +886,7 @@ var funcs = template.FuncMap{
 	// unmet: a known-false requirement check (nil means unknown).
 	"unmet": func(b *bool) bool { return b != nil && !*b },
 	// dict builds a partial's input from key, value pairs.
+	"lower": strings.ToLower,
 	"dict": func(kv ...any) map[string]any {
 		m := make(map[string]any, len(kv)/2)
 		for i := 0; i+1 < len(kv); i += 2 {

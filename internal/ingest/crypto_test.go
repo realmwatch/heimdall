@@ -62,3 +62,19 @@ func TestParseCrypto(t *testing.T) {
 		}
 	}
 }
+
+// The 0.5.53 additions, and that unknown names are ignored (an older hub
+// keeps working with a newer collector, and this one with the next).
+func TestParseCryptoVersions(t *testing.T) {
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	c, ok := parseCrypto("v1 sshsrc=files sshhostkeys=ssh_host_ed25519_key,ssh_host_rsa_key,bad/name sshver=9.6p1 openssl=3.0.13"+
+		" tlsaccept=tls1:0,tls1_1:-,3des:0,rsakex:1,bogus:1 future=thing", now)
+	if !ok || c.SSHVersion != "9.6p1" || c.OpenSSL != "3.0.13" || c.SSHHostKeyDefaults ||
+		!reflect.DeepEqual(c.SSHHostKeyFiles, []string{"ssh_host_ed25519_key", "ssh_host_rsa_key"}) ||
+		!reflect.DeepEqual(c.TLSAccept, map[string]bool{"tls1": false, "3des": false, "rsakex": true}) {
+		t.Errorf("versions: %+v %v", c, ok)
+	}
+	if c, _ := parseCrypto("v1 sshhostkeys=- sshver=9.6p1;rm openssl=3", now); !c.SSHHostKeyDefaults || c.SSHVersion != "" || c.OpenSSL != "" {
+		t.Errorf("defaults, bad versions: %+v", c)
+	}
+}

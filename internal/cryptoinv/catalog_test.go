@@ -30,7 +30,7 @@ func TestLookup(t *testing.T) {
 		{"aes256-cbc", FamilySymmetric, StatusWeak, false, true, false},
 		{"3des-cbc", FamilySymmetric, StatusWeak, false, false, false},
 		{"chacha20-poly1305@openssh.com", FamilySymmetric, StatusOK, false, true, false},
-		{"hmac-sha1", FamilyMAC, StatusWeak, false, false, false},
+		{"hmac-sha1", FamilyMAC, StatusLegacy, false, false, false},
 		{"hmac-sha1-etm@openssh.com", FamilyMAC, StatusLegacy, false, false, false},
 		{"hmac-md5", FamilyMAC, StatusWeak, false, false, false},
 		{"ssh-rsa", FamilyRSA, StatusWeak, false, false, true},
@@ -109,7 +109,7 @@ func TestAnalyze(t *testing.T) {
 		NginxCurves:    []string{"X25519MLKEM768", "X25519"},
 		NginxCiphers:   []string{"HIGH", "!aNULL", "ECDHE+AESGCM", "DES-CBC3-SHA"},
 	}
-	inv := Analyze(c)
+	inv := Analyze(c, "")
 	if inv.Severity != "medium" {
 		t.Errorf("severity %q", inv.Severity)
 	}
@@ -117,7 +117,7 @@ func TestAnalyze(t *testing.T) {
 	for _, it := range inv.Weak {
 		weak = append(weak, it.Area+":"+it.Name)
 	}
-	want := "ssh-hostkey:DSA-1024 ssh-kex:diffie-hellman-group14-sha1 ssh-cipher:aes256-cbc tls-sig:sha1WithRSAEncryption nginx-protocol:TLSv1 nginx-cipher:DES-CBC3-SHA"
+	want := "ssh-kex:diffie-hellman-group14-sha1 ssh-cipher:aes256-cbc tls-sig:sha1WithRSAEncryption nginx-protocol:TLSv1 nginx-cipher:DES-CBC3-SHA"
 	if got := strings.Join(weak, " "); got != want {
 		t.Errorf("weak:\n%s\nwant\n%s", got, want)
 	}
@@ -139,15 +139,15 @@ func TestAnalyze(t *testing.T) {
 		t.Errorf("logins %+v", inv.Logins)
 	}
 	s := inv.Summary()
-	if !strings.HasPrefix(s, "Weak cryptography in use: SSH host key DSA-1024") || !strings.Contains(s, "(old.example.com)") {
+	if !strings.HasPrefix(s, "Weak cryptography in use: SSH key exchange diffie-hellman-group14-sha1") || !strings.Contains(s, "(old.example.com)") {
 		t.Errorf("summary %q", s)
 	}
 
-	if inv := Analyze(store.HostCrypto{HostKeys: []store.CryptoKey{{Type: "ED25519"}}}); inv.Severity != "" || len(inv.Weak) != 0 || inv.Summary() != "" {
+	if inv := Analyze(store.HostCrypto{HostKeys: []store.CryptoKey{{Type: "ED25519"}}}, ""); inv.Severity != "" || len(inv.Weak) != 0 || inv.Summary() != "" {
 		t.Errorf("clean host: %+v", inv)
 	}
 	// Only sshd_config's explicit lines: modifiers stripped, removals skipped.
-	inv = Analyze(store.HostCrypto{SSHSource: "files", SSH: map[string][]string{"kex": {"+mlkem768x25519-sha256", "-diffie-hellman-group1-sha1"}}})
+	inv = Analyze(store.HostCrypto{SSHSource: "files", SSH: map[string][]string{"kex": {"+mlkem768x25519-sha256", "-diffie-hellman-group1-sha1"}}}, "")
 	if !inv.SSHFromFiles || inv.SSHPQ != "mlkem768x25519-sha256" || len(inv.Weak) != 0 {
 		t.Errorf("files: %+v", inv)
 	}
@@ -167,6 +167,10 @@ func TestMentions(t *testing.T) {
 		{"ssh-rsa", "SHA-1 chosen-prefix collision now cheaper", true},
 		{"ssh-dss", "ECDSA nonce bias", false},
 		{"ecdsa-sha2-nistp256", "ECDSA nonce bias", true},
+		// Debian's advisories say "DSA" and mean nothing about keys.
+		{"DSA-1024", "Debian APT man-in-the-middle can swap a package after verification (DSA-6012-1, Debian Security Advisory)", false},
+		{"DSA", "Debian Security Advisory DSA 6012", false},
+		{"ssh-dss", "OpenSSH drops DSA keys entirely", true},
 	}
 	for _, c := range cases {
 		if got := Lookup(c.alg).Mentions(c.text); got != c.want {

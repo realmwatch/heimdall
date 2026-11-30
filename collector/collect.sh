@@ -29,7 +29,7 @@ export LC_ALL=C
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 
-VERSION=0.5.52
+VERSION=0.5.53
 FORMAT=heimdall.snapshot/v4
 
 die() { printf 'heimdall-collect: %s\n' "$*" >&2; exit 1; }
@@ -985,12 +985,17 @@ crypto_ssh() {
 		k == "hostkeyalgorithms" { n = "hostkeyalgs" }
 		k == "pubkeyacceptedalgorithms" || k == "pubkeyacceptedkeytypes" { n = "pubkeyalgs" }
 		n != "" && !(n in val) { val[n] = $2 }
+		k == "hostkey" && nk < 10 { f = $2; sub(/.*\//, "", f); keys = keys (keys == "" ? "" : ",") f; nk++ }
 		END {
 			printf "sshsrc=%s", src
 			split("kex ciphers macs hostkeyalgs pubkeyalgs", names, " ")
 			for (i = 1; i <= 5; i++) printf " %s=%s", names[i], (names[i] in val ? substr(val[names[i]], 1, 1200) : "-")
+			printf " sshhostkeys=%s", (keys == "" ? "-" : keys)
 			print ""
 		}'
+	# The version decides OpenSSH's defaults when sshd -G can't run.
+	v=$("${HEIMDALL_SSH:-ssh}" -V 2>&1 | sed -n 's/^OpenSSH_\([0-9][0-9.]*p\{0,1\}[0-9]*\).*/\1/p' | head -n 1) || true
+	if [ -n "$v" ]; then printf 'sshver=%s\n' "$v"; fi
 }
 
 # crypto_logins: "loginkeys=<TYPE>:<n>,..." (or "loginkeys=-" for none),
@@ -1106,16 +1111,41 @@ crypto_tls() {
 	printf '%s|%s|%s|%s\n' "$s" "$key" "$sig" "$end"
 }
 
+# crypto_accept NAME: "tlsaccept=tls1:<1|0|->,tls1_1:..,3des:..,rsakex:.."
+# whether nginx on 127.0.0.1:443 accepts a handshake with TLS 1.0, TLS
+# 1.1, a 3DES suite and an RSA key-exchange suite (no forward secrecy):
+# what its config lists isn't what OpenSSL lets through. "-" when this
+# openssl can't offer it. 3 seconds each.
+crypto_accept() {
+	ossl=${HEIMDALL_OPENSSL:-openssl}
+	out=
+	for p in 'tls1 -tls1 -cipher DEFAULT:@SECLEVEL=0' 'tls1_1 -tls1_1 -cipher DEFAULT:@SECLEVEL=0' \
+		'3des -tls1_2 -cipher DES-CBC3-SHA:@SECLEVEL=0' 'rsakex -tls1_2 -cipher AES128-GCM-SHA256:AES256-GCM-SHA384:AES128-SHA:AES256-SHA:@SECLEVEL=0'; do
+		k=${p%% *}
+		# shellcheck disable=SC2086 # the options are words
+		o=$(timeout 3 "$ossl" s_client -connect "127.0.0.1:${HEIMDALL_TLS_PORT:-443}" -servername "$1" ${p#* } </dev/null 2>&1) || true
+		r=$(printf '%s\n' "$o" | awk '
+			/^New, / && $5 != "" && $5 != "(NONE)" { ok = 1 }
+			/no protocols available|no ciphers available|no cipher match|unknown option|[Uu]nsupported/ { na = 1 }
+			END { print (ok ? 1 : na ? "-" : 0) }')
+		out="$out${out:+,}$k:$r"
+	done
+	printf 'tlsaccept=%s\n' "$out"
+}
+
 # crypto_state: the X-Heimdall-Crypto value for the sites in a snapshot on
 # stdin (for their server names), at most about 6 KB:
 #
 #   v1 hostkey=<TYPE>:<bits> ... sshsrc=<g|files> kex=<a>,<b> ciphers=...
-#      macs=... hostkeyalgs=... pubkeyalgs=... loginkeys=<TYPE>:<n>,...
+#      macs=... hostkeyalgs=... pubkeyalgs=... sshhostkeys=<file>,...
+#      sshver=<9.6p1> openssl=<3.0.13> loginkeys=<TYPE>:<n>,...
 #      nginxtls=protocols:...;curves:...;ciphers:...
 #      tls=<name>|<proto>|<cipher>|<group>|<TYPE>:<bits>|<sigalg>|<notAfter> ...
+#      tlsaccept=tls1:<1|0|->,tls1_1:...,3des:...,rsakex:...
 #
 # The TLS handshakes need openssl and timeout, and something listening on
-# 443; at most 25 names, 5 seconds each.
+# 443; at most 25 names, 5 seconds each, then four 3-second probes of the
+# first name that answered (crypto_accept).
 crypto_state() {
 	out=v1
 	parts=$({
@@ -1123,6 +1153,8 @@ crypto_state() {
 		crypto_ssh
 		crypto_logins
 		crypto_nginx
+		v=$("${HEIMDALL_OPENSSL:-openssl}" version 2>/dev/null | sed -n 's/^OpenSSL \([0-9][0-9.]*[a-z]\{0,1\}\).*/\1/p') || true
+		if [ -n "$v" ]; then printf 'openssl=%s\n' "$v"; fi
 	} | tr -cd 'A-Za-z0-9._@+=:,;!^ \n-')
 	set -f # the parts are words, not globs
 	for e in $parts; do
@@ -1134,13 +1166,18 @@ crypto_state() {
 		names=$(sed -n 's/.*"server_names": \[\([^]]*\)\].*/\1/p' | tr ',' '\n' | tr -d ' "' |
 			grep -E '^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$' |
 			grep -vE '^[0-9.]+$' | awk '!seen[tolower($0)]++' | head -n 25)
+		first=
 		for n in $names; do
 			r=$(crypto_tls "$n" | tr -cd 'A-Za-z0-9._@+=:,|-') || continue
 			[ -n "$r" ] || continue
+			first=${first:-$n}
 			e="tls=$n|$r"
-			[ $((${#out} + ${#e} + 1)) -le 6000 ] || break
+			[ $((${#out} + ${#e} + 1)) -le 5940 ] || break
 			out="$out $e"
 		done
+		if [ -n "$first" ]; then
+			out="$out $(crypto_accept "$first" | tr -cd 'A-Za-z0-9_=:,-')"
+		fi
 	else
 		cat >/dev/null
 	fi

@@ -14,7 +14,7 @@ import (
 )
 
 // collectorSum is collectorDigest at CollectorChanged.
-const collectorSum = "24f535db0b03bc8b751bc91fc8c94eca4b6a1a9e154bd73ed0be87a42aceba83"
+const collectorSum = "ca5d1ce39e27ac5086d11be6f84faf08e0c9596e0b96e3abd94858e2bf25a353"
 
 // versionLine is a collector script's version number, which every release
 // changes.

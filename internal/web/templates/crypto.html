@@ -1,6 +1,6 @@
 {{define "content"}}{{with .Body}}
 <div class="head">
-  <h1>Crypto inventory</h1>
+  <h1>Cryptography</h1>
   {{if .ShowOrgs}}
   <form method="get" action="/crypto" class="filter">
     <label>Org
@@ -13,25 +13,28 @@
   </form>
   {{end}}
 </div>
-<p class="lede">Every algorithm your servers' SSH and TLS use, by exact name, so when an advisory names one you can see which hosts use it. <span class="crypto-alg crypto-weak"><span class="pill bad">weak</span></span> is broken or disallowed now and raises a finding; <span class="pill warn">legacy</span> is allowed but deprecated after 2030 (NIST IR 8547, which disallows every quantum-vulnerable algorithm after 2035). <a href="https://github.com/realmwatch/heimdall/blob/main/docs/crypto.md">How it works</a></p>
+<p class="lede">What your servers' SSH and TLS really use, what to change first, and every algorithm by name for when an advisory names one. <a href="https://github.com/realmwatch/heimdall/blob/main/docs/crypto.md">How it works</a></p>
 
 {{if not .Reported}}<p class="empty">No host has reported its cryptography yet: it needs collector 0.5.52 or later.{{if .Hosts}} {{.Hosts}} host{{if ne .Hosts 1}}s{{end}} to update.{{end}}</p>{{else}}
-<section class="tiles" aria-label="Summary">
-  <a class="tile" href="{{cryptoURL .Org}}"><span class="n">{{.Reported}}</span><span class="l">Reporting</span><span class="s">of {{.Hosts}} host{{if ne .Hosts 1}}s{{end}}</span></a>
-  <a class="tile{{if .Weak}} bad{{end}}" href="{{cryptoURL .Org "status" "weak"}}"><span class="n">{{.Weak}}</span><span class="l">Weak cryptography</span><span class="s">host{{if ne .Weak 1}}s{{end}} with a finding</span></a>
-  <a class="tile" href="{{cryptoURL .Org "alg" "RSA-2048"}}"><span class="n">{{.RSA2048}}</span><span class="l">RSA-2048</span><span class="s">hosts with such a host key or certificate</span></a>
-  <a class="tile" href="{{cryptoURL .Org "nopq" "ssh"}}"><span class="n">{{.NoSSHPQ}}</span><span class="l">No post-quantum SSH</span><span class="s">hosts whose sshd offers no PQ key exchange</span></a>
-  <a class="tile" href="{{cryptoURL .Org "nopq" "tls"}}"><span class="n">{{.NoTLSPQ}}<span class="muted small">/{{.TLSHosts}}</span></span><span class="l">No post-quantum TLS</span><span class="s">hosts where no site name negotiated a PQ group</span></a>
+<p class="small muted crypto-scope">{{.Reported}} of {{.Hosts}} host{{if ne .Hosts 1}}s{{end}} reporting{{if lt .Reported .Hosts}}; the rest need collector 0.5.52 or later{{end}}.</p>
+
+<section class="crypto-issues" aria-labelledby="crypto-issues-h">
+  <h2 id="crypto-issues-h">What to fix <span class="muted small">{{len .Issues}}</span></h2>
+  <p class="small muted">One card per problem, worst first. The verdict comes from what the server really does: <b>accepted now</b> means a client gets it today; <b>configured but refused</b> means the config lists it but OpenSSL turns it away; a <b>leftover file</b> is something nothing loads.</p>
+  {{range .Issues}}{{template "cryptoissuecard" .}}{{else}}<p class="empty">Nothing to fix: nothing weak is used, and nothing is unknown.</p>{{end}}
 </section>
 
-<nav class="filter-chips" aria-label="Status">
-  <a href="{{cryptoURL .Org "family" .Family}}"{{if not .Status}} aria-current="true"{{end}}>All</a>
-  {{range .Statuses}}<a href="{{cryptoURL $.Body.Org "family" $.Body.Family "status" (print .)}}"{{if eq (print .) $.Body.Status}} aria-current="true"{{end}}>{{.}}</a>{{end}}
-</nav>
+<section class="card crypto-pq" aria-labelledby="crypto-pq-h">
+  <h2 id="crypto-pq-h">Post-quantum readiness</h2>
+  <ul class="crypto-pq-strip">{{range .PQ}}
+    <li class="pq-{{.State}}"><span class="pq-mark" aria-hidden="true"></span><div>{{if .URL}}<a href="{{.URL}}"><b>{{.Label}}</b></a>{{else}}<b>{{.Label}}</b>{{end}} <span class="pill {{if eq .State "ok"}}ok{{else if eq .State "warn"}}warn{{else}}muted{{end}}">{{if eq .State "ok"}}ready{{else if eq .State "warn"}}not yet{{else if eq .State "unknown"}}unknown{{else}}nothing to do{{end}}</span><br><span class="small">{{.Text}}</span></div></li>{{end}}
+  </ul>
+</section>
+
 <form method="get" action="/crypto" class="filter crypto-search">
   {{with .Org}}<input type="hidden" name="org" value="{{.}}">{{end}}
-  <label>Algorithm <input type="search" name="alg" value="{{.Alg}}" placeholder="RSA-2048, ssh-rsa, X25519MLKEM768" maxlength="100"></label>
-  <label>Family
+  <label>Which hosts use <input type="search" name="alg" value="{{.Alg}}" placeholder="RSA-2048, ssh-rsa, X25519MLKEM768" maxlength="100"></label>
+  <label>or family
     <select name="family">
       <option value="">Any</option>
       {{range .Families}}<option value="{{.}}"{{if eq (print .) $.Body.Family}} selected{{end}}>{{.}}</option>{{end}}
@@ -43,17 +46,25 @@
 
 {{if or .Alg .Family .NoPQ}}<section class="card crypto-hits" aria-labelledby="crypto-hits-h">
   <h2 id="crypto-hits-h">{{if .Alg}}Hosts using <code>{{.Alg}}</code>{{else if eq .NoPQ "ssh"}}Hosts whose sshd offers no post-quantum key exchange{{else if eq .NoPQ "tls"}}Hosts where no site name negotiated a post-quantum group{{else}}Hosts using the {{.Family}} family{{end}} <span class="muted small">{{len .Hits}}</span></h2>
-  {{if eq .NoPQ "ssh"}}<p class="small muted">OpenSSH 9.0 and later offer sntrup761x25519-sha512 by default, 9.9 and later mlkem768x25519-sha256: older OpenSSH needs an OS upgrade.</p>{{else if eq .NoPQ "tls"}}<p class="small muted">nginx offers X25519MLKEM768 when it's built with OpenSSL 3.5 or later and <code>ssl_ecdh_curve</code> lists it (<code>X25519MLKEM768:X25519</code>).</p>{{end}}
+  {{if eq .NoPQ "ssh"}}<p class="small muted">OpenSSH 8.5 and later offer sntrup761x25519-sha512 by default, 9.9 and later mlkem768x25519-sha256: older OpenSSH needs an OS upgrade. Hosts whose SSH lists are unknown aren't counted here.</p>{{else if eq .NoPQ "tls"}}<p class="small muted">nginx offers X25519MLKEM768 when it's built with OpenSSL 3.5 or later and <code>ssl_ecdh_curve</code> lists it (<code>X25519MLKEM768:X25519</code>).</p>{{end}}
   {{if .Hits}}<div class="scroll"><table class="small"><thead><tr>{{if .ShowOrgs}}<th>Org</th>{{end}}<th>Host</th><th>Where</th></tr></thead><tbody>
   {{range .Hits}}<tr>{{if $.Body.ShowOrgs}}<td>{{.Org}}</td>{{end}}<td><a href="{{.URL}}">{{.Name}}</a></td><td>{{join .Uses "; "}}</td></tr>{{end}}
   </tbody></table></div>{{else}}<p class="empty">No reporting host uses it.</p>{{end}}
 </section>{{end}}
 
-<section class="card">
-  <h2>Algorithms <span class="muted small">{{len .Rows}}</span></h2>
-  {{if .Rows}}<div class="scroll"><table class="small crypto-algs"><thead><tr><th>Algorithm</th><th>Family</th><th>Used as</th><th class="num">Hosts</th></tr></thead><tbody>
-  {{range .Rows}}<tr><td><a href="{{.URL}}">{{template "cryptoalg" .Algorithm}}</a>{{with .News}} <a class="pill bad" href="{{.URL}}" title="{{.Title}}">in the news</a>{{end}}</td><td><a href="{{cryptoURL $.Body.Org "family" (print .Family)}}">{{.Family}}</a>{{if .QuantumVulnerable}} <span class="muted small" title="Shor's algorithm on a large quantum computer breaks it">quantum-vulnerable</span>{{end}}</td><td>{{join .Areas ", "}}</td><td class="num">{{.Hosts}}</td></tr>{{end}}
-  </tbody></table></div>{{else}}<p class="empty">Nothing matches.</p>{{end}}
-</section>
+<details class="card crypto-inventory"{{if .Open}} open{{end}}>
+  <summary>Every algorithm in use <span class="muted small">{{.Algs}}</span></summary>
+  <p class="small muted crypto-legend"><span class="pill bad">weak</span> broken or disallowed now · <span class="pill warn">legacy</span> allowed, deprecated after 2030 (NIST IR 8547) · <span class="pill ok">PQ hybrid</span> resists a quantum computer · <abbr class="qv" title="quantum-vulnerable">Q</abbr> Shor's algorithm on a large quantum computer breaks it (every public-key algorithm in use today; NIST disallows them after 2035)</p>
+  <nav class="filter-chips" aria-label="Status">
+    <a href="{{cryptoURL .Org "family" .Family}}"{{if not .Status}} aria-current="true"{{end}}>All</a>
+    {{range .Statuses}}<a href="{{cryptoURL $.Body.Org "family" $.Body.Family "status" (print .)}}"{{if eq (print .) $.Body.Status}} aria-current="true"{{end}}>{{.}}</a>{{end}}
+  </nav>
+  {{range .Groups}}{{if .Rows}}
+  <h3>{{.Title}} <span class="muted small">{{len .Rows}}</span></h3>
+  <div class="scroll"><table class="small crypto-algs"><thead><tr><th>Algorithm</th><th>What it is</th><th>Used as</th><th class="num">Hosts</th></tr></thead><tbody>
+  {{range .Rows}}<tr><td><a href="{{.URL}}">{{template "cryptoalg" .Algorithm}}</a>{{with .News}} <a class="pill bad" href="{{.URL}}" title="{{.Title}}">in the news</a>{{end}}</td><td>{{.What}}{{if .QuantumVulnerable}} <abbr class="qv" title="quantum-vulnerable">Q</abbr>{{end}}</td><td>{{join .Areas ", "}}{{range .Notes}} <span class="muted">· {{.}}</span>{{end}}</td><td class="num">{{.Hosts}}</td></tr>{{end}}
+  </tbody></table></div>{{end}}{{end}}
+  {{if not .Algs}}<p class="empty">Nothing matches.</p>{{end}}
+</details>
 {{end}}
 {{end}}{{end}}

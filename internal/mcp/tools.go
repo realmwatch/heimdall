@@ -101,7 +101,9 @@ func (s *Server) registerTools() {
 			"release_leftovers (apt sources and packages an in-place release upgrade left, and what loads them), " +
 			"node_installs (every Node.js binary: path, version, major, kind apt/opt/nvm/other, whether it runs, the sites using it; each site has node_bin, node_version and node_requirement), " +
 			"crypto (the cryptographic inventory: every algorithm its SSH and served TLS use, each with area, where, family, status ok/legacy/weak, " +
-			"hybrid, post_quantum and quantum_vulnerable; weak items, the first post-quantum SSH key exchange (ssh_pq) and how many TLS names negotiated a post-quantum group; " +
+			"hybrid, post_quantum and quantum_vulnerable, and leftover (a host key file sshd doesn't load), refused (an nginx setting OpenSSL turns away) or inferred (an OpenSSH default for its version); " +
+			"weak items, the first post-quantum SSH key exchange (ssh_pq), ssh_known (false: unknown, not fine), how many TLS names negotiated a post-quantum group, " +
+			"tls_accept (whether nginx accepted TLS 1.0, TLS 1.1, 3DES or RSA key exchange), and issues (what to do, worst first: key, verdict accepted/fixnow/configured/unknown/leftover/refused/plan, detail, fix lines); " +
 			"null before collector 0.5.52), " +
 			"and its machine ID hash. Name it by hostname, or by machine (the hex SHA-256 of \"heimdall-machine:\" and /etc/machine-id).",
 		schema: obj(map[string]any{"host": str("Hostname"), "machine": str("Machine ID hash, instead of host"), "org": orgArg}),

@@ -9,6 +9,8 @@ The collector sends it (collector 0.5.52 and later; see [the collector](collecto
 - **The key types people log in with**, from the [login watch](failed-logins.md). The collector can't read `authorized_keys`, so these stand in for them.
 - **What nginx serves for each site name:** protocol, cipher, key-exchange group, certificate key and size, signature algorithm and expiry, from a TLS handshake with `127.0.0.1:443`.
 - **nginx's settings:** `ssl_protocols`, `ssl_ecdh_curve` and `ssl_ciphers`.
+- **What nginx really accepts** (0.5.53): four extra handshakes with the first site name, each offering only TLS 1.0, only TLS 1.1, only a 3DES suite or only RSA key-exchange suites. A config can list TLS 1.0 while OpenSSL's security level refuses it; the probes tell the two apart.
+- **OpenSSH's and OpenSSL's versions, and the `HostKey` files sshd_config names** (0.5.53), so Heimdall can work out what sshd offers without root (below).
 
 ## What each algorithm is
 
@@ -30,11 +32,48 @@ Keeping the exact name, not a yes/no, matters: two post-quantum key exchanges fr
 
 The timeline is NIST's (NIST IR 8547): 112-bit security is deprecated after 2030, and every quantum-vulnerable algorithm (RSA and elliptic curves of any size) is disallowed after 2035. The post-quantum key exchange is tracked separately, because it's what protects traffic recorded today from being decrypted later.
 
+## What sshd offers without root
+
+`sshd -G` prints every list sshd uses, but most systems only let root run it, and the collector doesn't run as root. Then Heimdall takes the lists `sshd_config` sets itself and, for the rest, **OpenSSH's defaults for its version** (from the collector, or the `openssh-server` package). These are marked as inferred: "OpenSSH 9.6p1's defaults". With neither the lists nor the version, SSH is **unknown**, and unknown is never counted as fine.
+
+Host keys work the same way: sshd loads the files `HostKey` names, or by default the RSA, ECDSA and Ed25519 ones. A host key file sshd doesn't load (typically an old `ssh_host_dsa_key` from before OpenSSH 7.0) is a **leftover file**: nothing uses it, so it's not weak cryptography, but it's worth deleting.
+
+## What to fix: issues and verdicts
+
+The top of the Crypto page, and of a host's Cryptography card, is a short list of issues, one per problem rather than one per algorithm, each with why it matters, which hosts have it and a fix to copy:
+
+| Issue | Typically |
+|---|---|
+| nginx still lists old TLS protocols and ciphers | An old compatibility `ssl_ciphers`/`ssl_protocols` profile; the fix is Mozilla's "intermediate" one |
+| A site negotiates weak TLS | A real handshake used a weak protocol, cipher, key or signature |
+| sshd offers weak algorithms | `ssh-rsa`, SHA-1 key exchange, CBC ciphers; the fix is `sshd_config` lines removing exactly those |
+| Old SSH host key files nothing uses | A leftover DSA key file |
+| What sshd offers is unknown | No `sshd -G`, no OpenSSH version: update the collector |
+| RSA-2048 keys | Certificates and host keys to switch to ECDSA/Ed25519 at the next renewal |
+| No post-quantum TLS / SSH | See below |
+| People log in with weak SSH keys | DSA or short RSA login keys, from the login watch |
+
+Each issue's **verdict** comes from what the server really does, worst first:
+
+| Verdict | Meaning |
+|---|---|
+| **Accepted now** | A client gets it today: sshd offers it, a handshake used it, or a probe was accepted |
+| **Can fix now** | Nothing weak is used, but a setting would fix it today (for example, OpenSSL 3.5 is there and `ssl_ecdh_curve` leaves out ML-KEM) |
+| **Configured, not tested** | The config lists it and no probe could say whether it's accepted |
+| **Unknown** | Heimdall can't tell |
+| **Leftover file** | A file nothing loads |
+| **Configured but refused** | The config lists it, but OpenSSL refuses it: tidying, not a hole |
+| **Plan for it** | Fine today; plan the change (RSA-2048, post-quantum) |
+
+Only weak algorithms that are really in use raise the host's medium finding: a leftover file or a refused setting doesn't.
+
+With the [Cloudflare integration](cloudflare.md), an issue about site names that Cloudflare proxies says so: visitors see Cloudflare's certificate and get post-quantum TLS at Cloudflare's edge, so what's left is the hop from Cloudflare to the server.
+
 ## Post-quantum key exchange
 
 The host page's **Cryptography** card says whether sshd offers a post-quantum key exchange (and which one), and whether each site name negotiated a post-quantum TLS group.
 
-- **SSH:** OpenSSH 9.0 and later offer `sntrup761x25519-sha512` by default, and 9.9 and later `mlkem768x25519-sha256`. Ubuntu 24.04 and Debian 12 have it; Ubuntu 22.04's OpenSSH 8.9 doesn't, so those hosts need an OS upgrade.
+- **SSH:** OpenSSH 8.5 and later offer `sntrup761x25519-sha512` by default (9.0 and later prefer it), and 9.9 and later `mlkem768x25519-sha256`. Ubuntu 22.04 (8.9) and 24.04 (9.6) have it; Ubuntu 20.04's OpenSSH 8.2 doesn't, so those hosts need an OS upgrade.
 - **TLS:** nginx offers `X25519MLKEM768` when it's built against OpenSSL 3.5 or later and `ssl_ecdh_curve` lists it (`ssl_ecdh_curve X25519MLKEM768:X25519;`). Most distros' current releases ship an older OpenSSL, so for many hosts this also comes with an OS upgrade.
 
 Post-quantum signatures (ML-DSA certificates) aren't something public certificate authorities issue yet, so certificates are judged by today's statuses only.
@@ -43,10 +82,11 @@ Post-quantum signatures (ML-DSA certificates) aren't something public certificat
 
 **Crypto** in the sidebar shows, for the hosts you can see:
 
-- **Tiles:** hosts reporting, hosts with weak cryptography, hosts with an RSA-2048 host key or certificate, and hosts without post-quantum key exchange for SSH and for TLS. Each one opens its list.
-- **Every algorithm in use**, weak first, with its family, where it's used and on how many hosts. Filter by status.
-- **Search** by exact algorithm (`/crypto?alg=RSA-2048`, case-insensitive) or family (`/crypto?family=lattice-cyclotomic`): every host using it, and where (`SSH host key`, `TLS certificate key · example.com`, ...). `/crypto?nopq=ssh` and `/crypto?nopq=tls` list the hosts without post-quantum key exchange.
-- **In the news:** with [threat news](threat-news.md) on, an algorithm whose name or family a live incident mentions (for example "ML-KEM", "Kyber", "RSA-2048" or "SHA-1") gets an **in the news** pill linking to the incident.
+- **What to fix:** the issues above, worst first, each with its hosts (folded) and its fix.
+- **Post-quantum readiness,** once: SSH key exchange, TLS key exchange, and certificates and host keys, each ready, not yet, unknown or nothing to do.
+- **Search** by exact algorithm (`/crypto?alg=RSA-2048`, case-insensitive) or family (`/crypto?family=lattice-cyclotomic`): every host using it, and where (`SSH host key`, `TLS certificate key · example.com`, and whether it's a leftover file, refused or an OpenSSH default). `/crypto?nopq=ssh` and `/crypto?nopq=tls` list the hosts without post-quantum key exchange (hosts whose SSH is unknown aren't in the first).
+- **Every algorithm in use,** folded, grouped by where it's used (SSH keys, what sshd offers, TLS certificates, TLS as negotiated, nginx's settings), weak first, with what it is (a TLS suite's key exchange and cipher, say) and on how many hosts. Filter by status (`/crypto?status=weak`). A **Q** marks quantum-vulnerable algorithms.
+- **In the news:** with [threat news](threat-news.md) on, an algorithm whose name or family a live incident mentions (for example "ML-KEM", "Kyber", "RSA-2048" or "SHA-1") gets an **in the news** pill linking to the incident. Bare "RSA" and "DSA" don't count: they'd match every RSA Conference story and every Debian Security Advisory (DSA-1234-1).
 
 The MCP `host` tool returns the same inventory as `crypto`, each item with its area, where it's used, family, status and flags.
 
@@ -54,6 +94,7 @@ The MCP `host` tool returns the same inventory as `crypto`, each item with its a
 
 - **Only SSH and what nginx serves on 443.** Other TLS servers (mail, databases, other ports), DKIM keys, apt repository signing keys and application keys (JWT, Laravel Passport) aren't inventoried yet.
 - **Behind a CDN or load balancer,** visitors see the edge's certificate and key exchange, not the origin's. The inventory is the origin's, from the server itself.
-- **SSH lists from `sshd_config` alone** (older OpenSSH without `sshd -G`) are only what the file sets explicitly; OpenSSH's built-in defaults add to them.
+- **SSH lists without `sshd -G`** are worked out from `sshd_config` and OpenSSH's defaults for its version, which a distro's patches could change. `Match` blocks are skipped.
+- **The acceptance probes** test the first site name only, and only what this server's openssl can offer: a probe it can't run is "not tested".
 - **Login key types need the login watch,** and cover today and yesterday.
-- There are no fix buttons yet: the inventory comes first.
+- The fixes are snippets to copy; there are no fix buttons yet.
