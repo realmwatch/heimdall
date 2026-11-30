@@ -508,7 +508,13 @@ func Build(ctx context.Context, st *store.Store, f Filter, now time.Time) (*Repo
 			return nil, err
 		}
 		if c, ok := cryptos[h.ID]; ok {
-			host.Crypto = cryptoinv.Analyze(c)
+			ssh := ""
+			for _, p := range inv.Packages {
+				if p.Name == "openssh-server" {
+					ssh = p.Version
+				}
+			}
+			host.Crypto = cryptoinv.Analyze(c, ssh)
 		}
 		if p, ok := phps[h.ID]; ok && findings.PackageManager(inv) == "dpkg" {
 			phpUse(&host, p, inv.Packages)

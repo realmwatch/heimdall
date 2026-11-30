@@ -44,11 +44,27 @@ type HostCrypto struct {
 	TLS       []CryptoTLS    `json:"tls"`
 	// NginxProtocols, NginxCurves and NginxCiphers are every value of
 	// ssl_protocols, ssl_ecdh_curve and ssl_ciphers in nginx's config.
-	NginxProtocols []string  `json:"nginx_protocols,omitempty"`
-	NginxCurves    []string  `json:"nginx_curves,omitempty"`
-	NginxCiphers   []string  `json:"nginx_ciphers,omitempty"`
-	SeenAt         time.Time `json:"-"`
+	NginxProtocols []string `json:"nginx_protocols,omitempty"`
+	NginxCurves    []string `json:"nginx_curves,omitempty"`
+	NginxCiphers   []string `json:"nginx_ciphers,omitempty"`
+	// SSHHostKeyFiles are the HostKey files sshd_config names (base
+	// names); SSHHostKeyDefaults: it names none, so sshd loads its
+	// default set. Neither: not reported (a collector before 0.5.53).
+	SSHHostKeyFiles    []string `json:"ssh_host_key_files,omitempty"`
+	SSHHostKeyDefaults bool     `json:"ssh_host_key_defaults,omitempty"`
+	// SSHVersion is OpenSSH's version ("9.6p1"), OpenSSL openssl's
+	// ("3.0.13"); "" unknown.
+	SSHVersion string `json:"ssh_version,omitempty"`
+	OpenSSL    string `json:"openssl,omitempty"`
+	// TLSAccept is whether nginx accepted a handshake offering only
+	// each of TLSAccepts; a probe the collector couldn't run is absent.
+	TLSAccept map[string]bool `json:"tls_accept,omitempty"`
+	SeenAt    time.Time       `json:"-"`
 }
+
+// TLSAccepts are the collector's acceptance probes: TLS 1.0, TLS 1.1, a
+// 3DES suite and an RSA key-exchange suite.
+var TLSAccepts = []string{"tls1", "tls1_1", "3des", "rsakex"}
 
 // SSHLists are HostCrypto.SSH's keys, in the order pages show them.
 var SSHLists = []string{"kex", "ciphers", "macs", "hostkeyalgs", "pubkeyalgs"}

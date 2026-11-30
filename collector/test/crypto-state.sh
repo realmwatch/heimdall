@@ -35,6 +35,8 @@ cat >"$t/bin/sshd" <<'EOF'
 #!/bin/sh
 cat <<'G'
 port 22
+hostkey /etc/ssh/ssh_host_ed25519_key
+hostkey /etc/ssh/ssh_host_rsa_key
 kexalgorithms sntrup761x25519-sha512@openssh.com,curve25519-sha256,diffie-hellman-group14-sha1
 ciphers chacha20-poly1305@openssh.com,aes256-ctr
 macs hmac-sha2-256-etm@openssh.com,hmac-sha1
@@ -47,12 +49,22 @@ EOF
 cat >"$t/bin/openssl" <<'EOF'
 #!/bin/sh
 case $1 in
+version) echo 'OpenSSL 3.0.13 30 Jan 2024 (Library: OpenSSL 3.0.13 30 Jan 2024)' ;;
 s_client)
-	name=
+	name= probe=
 	while [ $# -gt 0 ]; do
 		[ "$1" = -servername ] && name=$2
+		case $1 in -tls1 | -tls1_1) probe=$1 ;; DES-CBC3-SHA*) probe=3des ;; AES128-GCM-SHA256*) probe=rsakex ;; esac
 		shift
 	done
+	# The acceptance probes: TLS 1.0 refused, this openssl has no TLS 1.1,
+	# 3DES refused, RSA key exchange accepted.
+	case $probe in
+	-tls1) printf 'CONNECTED(00000003)\nerror:0A00042E:SSL routines::tlsv1 alert protocol version\nNew, (NONE), Cipher is (NONE)\n'; exit 1 ;;
+	-tls1_1) printf 'error:0A0000BF:SSL routines::no protocols available\n'; exit 1 ;;
+	3des) printf 'CONNECTED(00000003)\nerror:0A000410:SSL routines::sslv3 alert handshake failure\nNew, (NONE), Cipher is (NONE)\n'; exit 1 ;;
+	rsakex) printf 'CONNECTED(00000003)\n---\nNew, TLSv1.2, Cipher is AES128-GCM-SHA256\n'; exit 0 ;;
+	esac
 	case $name in
 	example.com)
 		printf 'CONNECTED(00000003)\n---\nServer certificate\n-----BEGIN CERTIFICATE-----\nEC\n-----END CERTIFICATE-----\n'
@@ -78,7 +90,8 @@ x509)
 	;;
 esac
 EOF
-chmod +x "$t/bin/ssh-keygen" "$t/bin/sshd" "$t/bin/openssl"
+printf '#!/bin/sh\necho "OpenSSH_9.6p1 Ubuntu-3ubuntu13.5, OpenSSL 3.0.13 30 Jan 2024" >&2\n' >"$t/bin/ssh"
+chmod +x "$t/bin/ssh-keygen" "$t/bin/sshd" "$t/bin/openssl" "$t/bin/ssh"
 
 # The login watch's counts: two days of RSA, one of Ed25519.
 printf '# heimdall-logins v1 journal 1\nD 2026-10-25 1 1\nK 2026-10-24 RSA 2\nK 2026-10-25 RSA 3\nK 2026-10-25 ED25519 7\nK 2026-10-25 bad 1\n' >"$t/counts"
@@ -99,7 +112,7 @@ run() {
 	# shellcheck disable=SC2086 # $sh may be "busybox sh"
 	env HEIMDALL_ALLOW_ROOT=1 HEIMDALL_ENV_FILE="$t/missing.env" HEIMDALL_SITES= \
 		HEIMDALL_NGINX_DIR="$n" HEIMDALL_NGINX_CONF="$n/nginx.conf" HEIMDALL_SSH_DIR="$t/ssh" HEIMDALL_SSH_KEYGEN="$t/bin/ssh-keygen" \
-		HEIMDALL_SSHD="$t/bin/sshd" HEIMDALL_SSHD_CONFIG="$t/missing_config" HEIMDALL_LOGIN_COUNTS="$t/counts" \
+		HEIMDALL_SSHD="$t/bin/sshd" HEIMDALL_SSH="$t/bin/ssh" HEIMDALL_SSHD_CONFIG="$t/missing_config" HEIMDALL_LOGIN_COUNTS="$t/counts" \
 		HEIMDALL_PROC_NET="$t/net" HEIMDALL_OPENSSL="$t/bin/openssl" "$@" $sh "$collect" --crypto
 }
 
@@ -110,13 +123,15 @@ want="v1 hostkey=DSA:1024 hostkey=ED25519:256 hostkey=RSA:2048"
 want="$want sshsrc=g kex=sntrup761x25519-sha512@openssh.com,curve25519-sha256,diffie-hellman-group14-sha1"
 want="$want ciphers=chacha20-poly1305@openssh.com,aes256-ctr macs=hmac-sha2-256-etm@openssh.com,hmac-sha1"
 want="$want hostkeyalgs=ssh-ed25519,rsa-sha2-512 pubkeyalgs=ssh-ed25519,rsa-sha2-512,ssh-rsa"
+want="$want sshhostkeys=ssh_host_ed25519_key,ssh_host_rsa_key sshver=9.6p1"
 # awk's for-in order isn't fixed.
 for k in "loginkeys=ED25519:7,RSA:5" "loginkeys=RSA:5,ED25519:7"; do
 	case $got in *" $k "*) want="$want $k" ;; esac
 done
-want="$want nginxtls=protocols:TLSv1,TLSv1.2,TLSv1.3;curves:X25519MLKEM768,X25519;ciphers:ECDHE-RSA-AES128-GCM-SHA256,!aNULL,DES-CBC3-SHA"
+want="$want nginxtls=protocols:TLSv1,TLSv1.2,TLSv1.3;curves:X25519MLKEM768,X25519;ciphers:ECDHE-RSA-AES128-GCM-SHA256,!aNULL,DES-CBC3-SHA openssl=3.0.13"
 want="$want tls=example.com|TLSv1.3|TLS_AES_256_GCM_SHA384|X25519MLKEM768|ECDSA:256|ecdsa-with-SHA384|$end"
 want="$want tls=old.example.com|TLSv1.2|ECDHE-RSA-AES128-GCM-SHA256|prime256v1|RSA:2048|sha256WithRSAEncryption|-"
+want="$want tlsaccept=tls1:0,tls1_1:-,3des:0,rsakex:1"
 [ "$got" = "$want" ] || fail "crypto:
 got  $got
 want $want"
@@ -124,18 +139,18 @@ printf 'ok   crypto: host keys, sshd -G, logins, nginx settings, TLS per name (%
 
 # Without sshd -G: sshd_config's own lines outside Match blocks, "-" for
 # the rest. Without the login watch: no loginkeys. Nothing on 443: no TLS.
-printf 'KexAlgorithms +mlkem768x25519-sha256\nMatch User backup\n  Ciphers aes128-cbc\n' >"$t/sshd_config"
+printf 'KexAlgorithms +mlkem768x25519-sha256\nHostKey /etc/ssh/ssh_host_ed25519_key\nMatch User backup\n  Ciphers aes128-cbc\n  HostKey /etc/ssh/ssh_host_dsa_key\n' >"$t/sshd_config"
 : >"$t/net/tcp"
 got=$(run HEIMDALL_SSHD="$t/missing" HEIMDALL_SSHD_CONFIG="$t/sshd_config" HEIMDALL_LOGIN_COUNTS="$t/missing")
 case $got in
-*" sshsrc=files kex=+mlkem768x25519-sha256 ciphers=- macs=- hostkeyalgs=- pubkeyalgs=- nginxtls="*) ;;
+*" sshsrc=files kex=+mlkem768x25519-sha256 ciphers=- macs=- hostkeyalgs=- pubkeyalgs=- sshhostkeys=ssh_host_ed25519_key sshver=9.6p1 nginxtls="*) ;;
 *) fail "files: $got" ;;
 esac
-case $got in *loginkeys* | *" tls="*) fail "no login watch, nothing on 443: $got" ;; esac
+case $got in *loginkeys* | *" tls="* | *tlsaccept*) fail "no login watch, nothing on 443: $got" ;; esac
 printf 'ok   crypto: sshd_config only, no login watch, no TLS (%s)\n' "$sh"
 
 # Nothing at all: just v1.
 got=$(run HEIMDALL_SSH_DIR="$t/none" HEIMDALL_SSHD="$t/missing" HEIMDALL_SSHD_CONFIG="$t/missing" \
-	HEIMDALL_LOGIN_COUNTS="$t/missing" HEIMDALL_NGINX_CONF="$t/missing")
+	HEIMDALL_LOGIN_COUNTS="$t/missing" HEIMDALL_NGINX_CONF="$t/missing" HEIMDALL_OPENSSL="$t/missing")
 [ "$got" = v1 ] || fail "none: got '$got'"
 printf 'ok   crypto, none (%s)\n' "$sh"

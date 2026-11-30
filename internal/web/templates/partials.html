@@ -300,23 +300,47 @@ its pending updates are likely incomplete (report.AptStaleAfter). */}}
 
 {{/* cryptoalg: one algorithm from the crypto inventory (cryptoinv.Item or
      cryptoinv.Algorithm), its status and whether it's a post-quantum hybrid. */}}
-{{define "cryptoalg"}}<span class="crypto-alg crypto-{{.Status}}" title="{{.Family}}{{if .Hybrid}}, post-quantum hybrid{{else if .PostQuantum}}{{if or (eq (print .Family) "lattice-cyclotomic") (eq (print .Family) "lattice-ntru-prime") (eq (print .Family) "hash-based")}}, post-quantum{{end}}{{else if .QuantumVulnerable}}, quantum-vulnerable{{end}}{{with .Note}}: {{.}}{{end}}"><code>{{.Name}}</code>{{if eq (print .Status) "weak"}} <span class="pill bad">weak</span>{{else if eq (print .Status) "legacy"}} <span class="pill warn">legacy</span>{{end}}{{if .Hybrid}} <span class="pill ok">PQ hybrid</span>{{end}}</span>{{end}}
+{{define "cryptoalg"}}<span class="crypto-alg crypto-{{.Status}}" title="{{.What}}{{if .Hybrid}}, post-quantum hybrid{{else if .QuantumVulnerable}}, quantum-vulnerable{{end}}{{with .Note}}: {{.}}{{end}}"><code>{{.Name}}</code>{{if eq (print .Status) "weak"}} <span class="pill bad">weak</span>{{else if eq (print .Status) "legacy"}} <span class="pill warn">legacy</span>{{end}}{{if .Hybrid}} <span class="pill ok">PQ hybrid</span>{{end}}</span>{{end}}
+
+{{/* cryptoverdict: a cryptoinv.Verdict as a pill. */}}
+{{define "cryptoverdict"}}<span class="verdict v-{{.}}">{{.Label}}</span>{{end}}
+
+{{/* cryptofix: a fix snippet with a copy button: dict ID Fix Note. */}}
+{{define "cryptofix"}}<details class="crypto-fix"><summary>How to fix</summary><div class="codebox"><pre id="{{.ID}}">{{.Fix}}</pre><button type="button" class="copy" data-copy="{{.ID}}" hidden>Copy</button></div>{{with .Note}}<p class="small muted">{{.}}</p>{{end}}</details>{{end}}
+
+{{/* cryptoissuecard: one issue across the fleet (web.cryptoIssueCard). */}}
+{{define "cryptoissuecard"}}<article class="card crypto-issue v-{{.Verdict}}" id="issue-{{.Key}}">
+  <div class="crypto-issue-head">{{template "cryptoverdict" .Verdict}}<h3>{{.Title}}</h3><span class="muted small">{{len .Hosts}} host{{if ne (len .Hosts) 1}}s{{end}}{{if gt (len .Tally) 1}}: {{range $i, $t := .Tally}}{{if $i}}, {{end}}{{$t.N}} {{lower $t.Verdict.Label}}{{end}}{{end}}</span></div>
+  <p class="small">{{.Why}}</p>
+  {{with .Note}}<p class="small crypto-note">{{.}}</p>{{end}}
+  <details class="crypto-hosts"><summary>Which hosts</summary>
+    <div class="scroll"><table class="small"><tbody>{{range .Hosts}}<tr><td><a href="{{.URL}}">{{.Name}}</a>{{if ne .Org ""}} <span class="muted">{{.Org}}</span>{{end}}</td><td>{{template "cryptoverdict" .Verdict}}</td><td>{{.Detail}}</td></tr>{{end}}</tbody></table></div>
+  </details>
+  {{with .Fix}}{{template "cryptofix" (dict "ID" (print "fix-" $.Key) "Fix" . "Note" $.FixNote)}}{{end}}
+</article>{{end}}
 
 {{/* cryptocard: a host's cryptographic inventory (report.Host.Crypto). */}}
 {{define "cryptocard"}}<section class="card crypto" id="crypto" aria-labelledby="crypto-h">
-  <div class="section-head"><h2 id="crypto-h">Cryptography{{with .Severity}} <span class="sev sev-{{sev .}}">{{.}}</span>{{end}}</h2><a class="small" href="/crypto">Fleet inventory</a></div>
-  {{with .Weak}}<p class="small">Weak now: broken or disallowed algorithms this server still uses or offers. Each should be turned off or replaced.</p>
-  <ul class="crypto-weak">{{range .}}<li>{{template "cryptoalg" .}} <span class="muted small">{{.Label}}{{if and (ne .Where "sshd") (ne .Where "nginx config")}} · {{.Where}}{{end}}{{with .Note}} · {{.}}{{end}}</span></li>{{end}}</ul>{{end}}
+  <div class="section-head"><h2 id="crypto-h">Cryptography{{with .Severity}} <span class="sev sev-{{sev .}}">{{.}}</span>{{end}}</h2><a class="small" href="/crypto">Fleet view</a></div>
+  {{range .Issues}}{{$d := .Def}}<div class="crypto-issue v-{{.Verdict}}" id="crypto-{{.Key}}">
+    <div class="crypto-issue-head">{{template "cryptoverdict" .Verdict}}<h3>{{$d.Title}}</h3></div>
+    <p class="small">{{.Detail}}</p>
+    <p class="small muted">{{$d.Why}}</p>
+    {{with .FixText}}{{template "cryptofix" (dict "ID" (print "hfix-" $d.Key) "Fix" . "Note" $d.FixNote)}}{{end}}
+  </div>{{else}}<p class="small"><span class="pill ok">Nothing to fix</span> Nothing weak is used, and nothing is unknown.</p>{{end}}
+  <details class="crypto-details"><summary>What it uses</summary>
   <h3>SSH</h3>
   <dl class="crypto-facts">
-    <dt>Post-quantum key exchange</dt><dd>{{if .SSHKnown}}{{with .SSHPQ}}<span class="pill ok">yes</span> <code>{{.}}</code>{{else}}<span class="pill warn" title="OpenSSH 9.0 and later offer sntrup761x25519-sha512 by default, and 9.9 and later mlkem768x25519-sha256. Older OpenSSH (Ubuntu 22.04 has 8.9) needs an OS upgrade">no</span>{{end}}{{if .SSHFromFiles}} <span class="muted small">(sshd_config's explicit settings only; OpenSSH's defaults may add more)</span>{{end}}{{else}}<span class="muted">unknown</span>{{end}}</dd>
-    <dt>Host keys</dt><dd>{{range .HostKeys}}{{template "cryptoalg" .}} {{else}}<span class="muted">none readable</span>{{end}}</dd>
-    {{with .SSH}}<dt>Notable algorithms</dt><dd>{{range .}}{{template "cryptoalg" .}} {{end}}</dd>{{end}}
-    <dt>Logins by key type</dt><dd>{{range .Logins}}{{template "cryptoalg" .}} <span class="muted small">×{{.Count}}</span> {{else}}<span class="muted small">{{if .LoginsWatched}}no key logins today or yesterday{{else}}needs the login watch (it reads sshd's log as root; the collector can't read anyone's authorized_keys){{end}}</span>{{end}}</dd>
+    <dt>Post-quantum key exchange</dt><dd>{{$st := .SSHState}}{{if eq $st "pq"}}<span class="pill ok">yes</span> <code>{{.SSHPQ}}</code>{{else if eq $st "no-pq"}}<span class="pill warn" title="OpenSSH 8.5 and later offer sntrup761x25519-sha512 by default, and 9.9 and later mlkem768x25519-sha256. Older OpenSSH (Ubuntu 20.04 has 8.2) needs an OS upgrade">no</span>{{else}}<span class="pill muted">unknown</span>{{end}}{{if .SSHInferred}} <span class="muted small">(OpenSSH {{.SSHVersion}}'s defaults: sshd -G needs root)</span>{{else if and .SSHFromFiles .SSHKnown}} <span class="muted small">(sshd_config's own settings)</span>{{end}}</dd>
+    <dt>Host keys</dt><dd>{{range .HostKeys}}{{template "cryptoalg" .Algorithm}}{{if .Leftover}} <span class="pill muted" title="sshd doesn't load this file">leftover file</span>{{end}} {{else}}<span class="muted">none readable</span>{{end}}</dd>
+    {{with .SSH}}<dt>Notable algorithms</dt><dd>{{range .}}{{template "cryptoalg" .Algorithm}} {{end}}</dd>{{end}}
+    <dt>Logins by key type</dt><dd>{{range .Logins}}{{template "cryptoalg" .Algorithm}} <span class="muted small">×{{.Count}}</span> {{else}}<span class="muted small">{{if .LoginsWatched}}no key logins today or yesterday{{else}}needs the login watch (it reads sshd's log as root; the collector can't read anyone's authorized_keys){{end}}</span>{{end}}</dd>
   </dl>
   <h3>TLS served on 443</h3>
   {{if .TLS}}<div class="scroll"><table class="small crypto-tls"><thead><tr><th>Name</th><th>Protocol</th><th>Key exchange</th><th>Cipher</th><th>Certificate key</th><th>Signature</th><th>Expires</th></tr></thead><tbody>
-  {{range .TLS}}<tr><td>{{.Name}}</td><td>{{with .Protocol}}{{template "cryptoalg" .}}{{end}}</td><td>{{with .Group}}{{template "cryptoalg" .}}{{end}}{{if not .PQ}} <span class="pill muted" title="Not post-quantum. nginx offers X25519MLKEM768 with OpenSSL 3.5 or later (ssl_ecdh_curve X25519MLKEM768:X25519)">no PQ</span>{{end}}</td><td>{{with .Cipher}}{{template "cryptoalg" .}}{{end}}</td><td>{{with .Key}}{{template "cryptoalg" .}}{{end}}</td><td>{{with .Sig}}{{template "cryptoalg" .}}{{end}}</td><td>{{with .Expires}}<span title="{{fullDate .}}">{{date .}}</span>{{end}}</td></tr>{{end}}
+  {{range .TLS}}<tr><td>{{.Name}}</td><td>{{with .Protocol}}{{template "cryptoalg" .Algorithm}}{{end}}</td><td>{{with .Group}}{{template "cryptoalg" .Algorithm}}{{end}}{{if not .PQ}} <span class="pill muted" title="Not post-quantum. nginx offers X25519MLKEM768 with OpenSSL 3.5 or later (ssl_ecdh_curve X25519MLKEM768:X25519)">no PQ</span>{{end}}</td><td>{{with .Cipher}}{{template "cryptoalg" .Algorithm}}{{end}}</td><td>{{with .Key}}{{template "cryptoalg" .Algorithm}}{{end}}</td><td>{{with .Sig}}{{template "cryptoalg" .Algorithm}}{{end}}</td><td>{{with .Expires}}<span title="{{fullDate .}}">{{date .}}</span>{{end}}</td></tr>{{end}}
   </tbody></table></div>{{else}}<p class="muted small">No handshake: nothing listens on 443, openssl isn't installed, or no site has a name.</p>{{end}}
-  {{with .Nginx}}<p class="small">nginx's settings: {{range .}}{{template "cryptoalg" .}} {{end}}</p>{{end}}
+  {{with .Nginx}}<p class="small">nginx's settings: {{range .}}{{template "cryptoalg" .Algorithm}}{{if .Refused}} <span class="muted small">(OpenSSL refuses it)</span>{{end}} {{end}}</p>{{end}}
+  {{if or .OpenSSL .AcceptText}}<p class="small muted">{{with .OpenSSL}}OpenSSL {{.}}. {{end}}{{with .AcceptText}}Probes: {{.}}.{{end}}</p>{{end}}
+  </details>
 </section>{{end}}

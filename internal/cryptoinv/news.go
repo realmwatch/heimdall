@@ -10,10 +10,11 @@ import (
 
 // familyTerms are the words news uses for each family. They're specific
 // on purpose: "RSA" alone would match every RSA Conference story, so RSA
-// matches only with a key size.
+// matches only with a key size; and "DSA" alone matches every Debian
+// Security Advisory (DSA-5850-1), so DSA only with a word after it.
 var familyTerms = map[Family][]string{
 	FamilyRSA:        {"RSA-1024", "RSA 1024", "RSA-2048", "RSA 2048", "RSA-3072", "RSA 3072", "RSA-4096", "RSA 4096", "RSA keys", "RSA encryption", "RSA signatures"},
-	FamilyDSA:        {"DSA"},
+	FamilyDSA:        {"DSA key", "DSA keys", "DSA signatures", "ssh-dss"},
 	FamilyECDSA:      {"ECDSA", "P-256", "secp256r1", "prime256v1", "P-384", "secp384r1"},
 	FamilyEdDSA:      {"Ed25519", "EdDSA", "Ed448"},
 	FamilyDH:         {"Diffie-Hellman", "Logjam", "ffdhe"},
@@ -46,11 +47,16 @@ func (a Algorithm) Terms() []string {
 
 var termCache sync.Map // term → *regexp.Regexp
 
+// advisoryRe are Debian's advisory IDs and name, which say "DSA" without
+// meaning the algorithm.
+var advisoryRe = regexp.MustCompile(`(?i)\b(DSA|DLA)-[0-9]+(-[0-9]+)?\b|Debian Security Advisor(y|ies)`)
+
 // Mentions reports whether text names a (or its family) as a word.
 func (a Algorithm) Mentions(text string) bool {
+	text = advisoryRe.ReplaceAllString(text, " ")
 	for _, t := range a.Terms() {
-		if len(t) < 3 {
-			continue
+		if len(t) < 3 || strings.EqualFold(t, "DSA") || strings.EqualFold(t, "RSA") {
+			continue // a bare family name, as a key type with no size
 		}
 		re, ok := termCache.Load(t)
 		if !ok {

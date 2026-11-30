@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -23,6 +24,12 @@ import (
 //	  loginkeys=<TYPE>:<n>,...
 //	  tls=<name>|<proto>|<cipher>|<group>|<TYPE>:<bits>|<sigalg>|<notAfter unix> ...
 //	  nginxtls=protocols:<a>,<b>;curves:<a>,<b>;ciphers:<a>,<b>
+//	  sshhostkeys=<file>,...|- sshver=<9.6p1> openssl=<3.0.13>
+//	  tlsaccept=tls1:<1|0|->,tls1_1:...,3des:...,rsakex:...
+//
+// Every hub ignores names it doesn't know, so new ones can be added
+// without breaking older hubs; tls= keeps its seven parts for the same
+// reason.
 //
 // Unknown values are "-". A header for the same reason as
 // SiteReposHeader. Bad entries are dropped; they never fail the push.
@@ -33,6 +40,9 @@ var (
 	cryptoTypeRe = regexp.MustCompile(`^[A-Z0-9][A-Z0-9-]{0,23}$`)
 	cryptoAlgRe  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.@_+^-]{0,79}$|^[+^][A-Za-z0-9][A-Za-z0-9.@_-]{0,79}$|^[-!][A-Za-z0-9][A-Za-z0-9.@_-]{0,79}$`)
 	cryptoNameRe = regexp.MustCompile(`^[A-Za-z0-9.-]{1,253}$`)
+	cryptoFileRe = regexp.MustCompile(`^[A-Za-z0-9._@+-]{1,100}$`)
+	sshVerRe     = regexp.MustCompile(`^[0-9]{1,2}\.[0-9]{1,2}(p[0-9]{1,2})?$`)
+	opensslVerRe = regexp.MustCompile(`^[0-9]{1,2}\.[0-9]{1,2}(\.[0-9]{1,3})?[a-z]?$`)
 )
 
 // parseCrypto parses a CryptoHeader value; ok is false when it's
@@ -76,6 +86,35 @@ func parseCrypto(v string, now time.Time) (c store.HostCrypto, ok bool) {
 					continue
 				}
 				c.LoginKeys[t] += cnt
+			}
+		case "sshhostkeys":
+			if val == "-" {
+				c.SSHHostKeyDefaults = true
+				continue
+			}
+			for _, x := range strings.Split(val, ",") {
+				if cryptoFileRe.MatchString(x) && !slices.Contains(c.SSHHostKeyFiles, x) && len(c.SSHHostKeyFiles) < store.MaxCryptoHostKeys {
+					c.SSHHostKeyFiles = append(c.SSHHostKeyFiles, x)
+				}
+			}
+		case "sshver":
+			if sshVerRe.MatchString(val) {
+				c.SSHVersion = val
+			}
+		case "openssl":
+			if opensslVerRe.MatchString(val) {
+				c.OpenSSL = val
+			}
+		case "tlsaccept":
+			for _, p := range strings.Split(val, ",") {
+				k, r, _ := strings.Cut(p, ":")
+				if !slices.Contains(store.TLSAccepts, k) || (r != "0" && r != "1") {
+					continue
+				}
+				if c.TLSAccept == nil {
+					c.TLSAccept = map[string]bool{}
+				}
+				c.TLSAccept[k] = r == "1"
 			}
 		case "tls":
 			if t, ok := cryptoTLS(val, now); ok && !tlsSeen[t.Name] && len(c.TLS) < store.MaxCryptoTLS {

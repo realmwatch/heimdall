@@ -1479,3 +1479,39 @@ details.cmd-alt[open] > summary { margin-bottom: 8px; }
 .crypto-facts dd { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
 .crypto-search { margin: 10px 0 14px; }
 @media (max-width: 760px) { .crypto-facts { grid-template-columns: 1fr; } .crypto-facts dt { margin-top: 6px; } }
+/* /crypto and the host's Cryptography card: issues first, each with a
+   verdict from what the server really does. */
+.verdict { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.verdict.v-accepted { background: var(--crit-bg); color: var(--crit-fg); }
+.verdict.v-fixnow { background: var(--high-bg); color: var(--high-fg); }
+.verdict.v-configured, .verdict.v-leftover { background: var(--med-bg); color: var(--med-fg); }
+.verdict.v-unknown, .verdict.v-refused { background: var(--unk-bg); color: var(--unk-fg); }
+.verdict.v-plan { background: var(--low-bg); color: var(--low-fg); }
+.crypto-scope { margin: 4px 0 0; }
+.crypto-issues > h2 { margin: 18px 0 4px; }
+.crypto-issue { border-left: 4px solid var(--border); }
+.card.crypto-issue { margin-top: 10px; padding-top: 12px; padding-bottom: 12px; }
+.crypto .crypto-issue { padding: 4px 0 4px 12px; margin: 10px 0; }
+.crypto-issue.v-accepted { border-left-color: var(--crit-fg); }
+.crypto-issue.v-fixnow { border-left-color: var(--high-fg); }
+.crypto-issue.v-configured, .crypto-issue.v-leftover { border-left-color: var(--med-fg); }
+.crypto-issue.v-plan { border-left-color: var(--low-fg); }
+.crypto-issue-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.crypto-issue-head h3 { margin: 0; font-size: 15px; }
+.crypto-issue p { margin: 6px 0; }
+.crypto-note { padding: 6px 10px; border-radius: 6px; background: var(--code-bg); }
+.crypto-issue details > summary, .crypto-details > summary { font-weight: 500; font-size: 13px; margin: 6px 0; color: var(--link); }
+.crypto-fix .codebox pre { font-size: 12px; }
+.crypto-fix .codebox + p { margin-top: 6px; }
+.crypto-pq-strip { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.crypto-pq-strip li { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; }
+.crypto-pq-strip .pq-mark { flex: none; width: 10px; height: 10px; margin-top: 5px; border-radius: 50%; background: var(--unk-fg); }
+.crypto-pq-strip .pq-ok .pq-mark { background: var(--ok-fg); }
+.crypto-pq-strip .pq-warn .pq-mark { background: var(--high-fg); }
+.crypto-pq-strip .pq-info .pq-mark { background: var(--low-fg); }
+.crypto-pq-strip .pq-unknown .pq-mark { background: transparent; border: 2px dashed var(--unk-fg); }
+.crypto-inventory > summary { margin: 0; font-size: 16px; }
+.crypto-inventory h3 { margin: 16px 0 6px; font-size: 14px; }
+.crypto-legend { margin: 10px 0; }
+abbr.qv { text-decoration: none; font-size: 11px; font-weight: 700; padding: 0 4px; border-radius: 4px; background: var(--code-bg); color: var(--muted); cursor: help; }
+@media (max-width: 760px) { .crypto-pq-strip { grid-template-columns: 1fr; } }

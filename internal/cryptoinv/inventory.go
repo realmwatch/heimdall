@@ -47,7 +47,18 @@ type Item struct {
 	Where string `json:"where"` // "sshd", a site name or "nginx config"
 	Algorithm
 	Count int `json:"count,omitempty"` // logins with this key type (AreaLogin)
+	// Leftover: a host key file sshd doesn't load, so nothing uses it.
+	Leftover bool `json:"leftover,omitempty"`
+	// Refused: nginx's config lists it, but a handshake offering only
+	// it failed (OpenSSL's security level turns it off).
+	Refused bool `json:"refused,omitempty"`
+	// Inferred: from OpenSSH's defaults for its version, not sshd -G.
+	Inferred bool `json:"inferred,omitempty"`
 }
+
+// InUse reports whether the item is really used or offered: not a
+// leftover file, not a setting OpenSSL refuses.
+func (i Item) InUse() bool { return !i.Leftover && !i.Refused }
 
 // Label is Area for people.
 func (i Item) Label() string { return AreaLabels[i.Area] }
@@ -87,14 +98,28 @@ type Inventory struct {
 	Weak     []Item `json:"weak"`
 	Severity string `json:"severity,omitempty"`
 
-	// SSHKnown: sshd's algorithm lists were reported. SSHFromFiles: only
-	// what sshd_config sets explicitly is known (sshd -G didn't run), so
-	// OpenSSH's defaults may add more.
+	// SSHKnown: sshd's key exchange list is known: from sshd -G, from
+	// sshd_config, or from OpenSSH's defaults for its version
+	// (SSHInferred). SSHFromFiles: sshd -G didn't run, so the lists come
+	// from sshd_config and the defaults.
 	SSHKnown     bool   `json:"ssh_known"`
 	SSHFromFiles bool   `json:"ssh_from_files,omitempty"`
-	SSHPQ        string `json:"ssh_pq,omitempty"` // the first post-quantum key exchange sshd offers
-	TLSChecked   int    `json:"tls_checked"`      // site names the collector handshook with
-	TLSPQ        int    `json:"tls_pq"`           // of those, how many negotiated a post-quantum group
+	SSHInferred  bool   `json:"ssh_inferred,omitempty"`
+	SSHVersion   string `json:"ssh_version,omitempty"` // OpenSSH's, "9.6p1"
+	SSHPQ        string `json:"ssh_pq,omitempty"`      // the first post-quantum key exchange sshd offers
+	// HostKeysGuessed: which host keys sshd loads assumes sshd_config
+	// names none (a collector before 0.5.53 didn't say).
+	HostKeysGuessed bool `json:"host_keys_guessed,omitempty"`
+	// OpenSSL is the server's openssl version; TLSAccept, by
+	// store.TLSAccepts, whether nginx accepted a handshake offering only
+	// that (absent: not tested).
+	OpenSSL   string          `json:"openssl,omitempty"`
+	TLSAccept map[string]bool `json:"tls_accept,omitempty"`
+	// Issues are what to do about it, worst first.
+	Issues     []Issue `json:"issues"`
+	src        string  // HostCrypto.SSHSource
+	TLSChecked int     `json:"tls_checked"` // site names the collector handshook with
+	TLSPQ      int     `json:"tls_pq"`      // of those, how many negotiated a post-quantum group
 	// LoginsWatched: the login watch reports, so no Logins means nobody
 	// logged in with a key in its window.
 	LoginsWatched bool `json:"logins_watched"`
@@ -106,33 +131,73 @@ type Inventory struct {
 	Nginx    []Item   `json:"-"` // notable nginx settings
 }
 
-// Analyze runs a host's reported state through the catalog.
-func Analyze(c store.HostCrypto) *Inventory {
-	inv := &Inventory{Items: []Item{}, Weak: []Item{}}
-	add := func(area, where, name string, count int) *Item {
-		it := Item{Area: area, Where: where, Algorithm: Lookup(name), Count: count}
+// SSHState is "pq" (sshd offers a post-quantum key exchange), "no-pq"
+// or "unknown".
+func (inv *Inventory) SSHState() string {
+	switch {
+	case !inv.SSHKnown:
+		return "unknown"
+	case inv.SSHPQ != "":
+		return "pq"
+	}
+	return "no-pq"
+}
+
+// Analyze runs a host's reported state through the catalog. sshPackage
+// is its openssh-server package version, for OpenSSH's defaults when
+// the collector didn't report OpenSSH's version ("" unknown).
+func Analyze(c store.HostCrypto, sshPackage string) *Inventory {
+	inv := &Inventory{Items: []Item{}, Weak: []Item{}, Issues: []Issue{}, OpenSSL: c.OpenSSL, TLSAccept: c.TLSAccept}
+	add := func(it Item) *Item {
+		it.Algorithm = Lookup(it.Name)
 		inv.Items = append(inv.Items, it)
-		if it.Status == StatusWeak {
-			inv.Weak = append(inv.Weak, it)
-		}
 		return &inv.Items[len(inv.Items)-1]
 	}
 	notable := func(it *Item) bool {
 		return it.Status != StatusOK || it.Hybrid || it.Family == FamilyLatticeCyc || it.Family == FamilyLatticeNTR
 	}
-
-	for _, k := range c.HostKeys {
-		inv.HostKeys = append(inv.HostKeys, *add(AreaHostKey, "sshd", KeyName(k.Type, k.Bits), 0))
+	inv.SSHVersion = c.SSHVersion
+	if inv.SSHVersion == "" {
+		inv.SSHVersion = SSHVersionFromPackage(sshPackage)
 	}
-	inv.SSHKnown = c.SSHSource != "" && len(c.SSH) > 0
-	inv.SSHFromFiles = c.SSHSource == "files"
+
+	// Host keys: loaded, or a file sshd doesn't load.
+	loaded := c.SSHHostKeyFiles
+	if len(loaded) == 0 {
+		loaded = defaultHostKeys(inv.SSHVersion)
+		inv.HostKeysGuessed = !c.SSHHostKeyDefaults
+	}
+	for _, k := range c.HostKeys {
+		file := hostKeyFile(k.Type)
+		left := !slices.Contains(loaded, file) || k.Type == "DSA" && sshAtLeast(inv.SSHVersion, 9, 8)
+		inv.HostKeys = append(inv.HostKeys, *add(Item{Area: AreaHostKey, Where: "sshd", Algorithm: Algorithm{Name: KeyName(k.Type, k.Bits)}, Leftover: left}))
+	}
+
+	// sshd's lists: sshd -G's, or sshd_config's applied to OpenSSH's
+	// defaults for its version.
+	inv.SSHFromFiles, inv.src = c.SSHSource == "files", c.SSHSource
+	var defs map[string][]string
+	if inv.SSHFromFiles {
+		defs = sshDefaults(inv.SSHVersion)
+	}
 	for _, list := range store.SSHLists {
-		for _, name := range c.SSH[list] {
+		names, known := c.SSH[list], c.SSHSource == "g" && len(c.SSH) > 0
+		if inv.SSHFromFiles {
+			names, known = sshEffective(c.SSH[list], defs[list])
+		}
+		if list == "kex" {
+			inv.SSHKnown = known
+		}
+		fromDefaults := inv.SSHFromFiles && defs != nil && (len(c.SSH[list]) == 0 || strings.ContainsAny(c.SSH[list][0][:1], "+-^"))
+		if fromDefaults && known {
+			inv.SSHInferred = true
+		}
+		for _, name := range names {
 			name = strings.TrimLeft(name, "+^")
 			if name == "" || strings.HasPrefix(name, "-") || ignoredSSH(name) {
 				continue
 			}
-			it := add(sshAreas[list], "sshd", name, 0)
+			it := add(Item{Area: sshAreas[list], Where: "sshd", Algorithm: Algorithm{Name: name}, Inferred: fromDefaults && !slices.Contains(c.SSH[list], name)})
 			if list == "kex" && it.PostQuantum && inv.SSHPQ == "" {
 				inv.SSHPQ = it.Name
 			}
@@ -141,6 +206,10 @@ func Analyze(c store.HostCrypto) *Inventory {
 			}
 		}
 	}
+	if inv.SSHPQ != "" {
+		inv.SSHKnown = true // offered whatever else is
+	}
+
 	inv.LoginsWatched = c.LoginKeys != nil
 	types := make([]string, 0, len(c.LoginKeys))
 	for t := range c.LoginKeys {
@@ -148,7 +217,7 @@ func Analyze(c store.HostCrypto) *Inventory {
 	}
 	slices.Sort(types)
 	for _, t := range types {
-		inv.Logins = append(inv.Logins, *add(AreaLogin, "sshd", t, c.LoginKeys[t]))
+		inv.Logins = append(inv.Logins, *add(Item{Area: AreaLogin, Where: "sshd", Algorithm: Algorithm{Name: t}, Count: c.LoginKeys[t]}))
 	}
 	for _, t := range c.TLS {
 		row := TLSRow{Name: t.Name, NotAfter: t.NotAfter}
@@ -156,7 +225,7 @@ func Analyze(c store.HostCrypto) *Inventory {
 			if name == "" {
 				return nil
 			}
-			it := *add(area, t.Name, name, 0)
+			it := *add(Item{Area: area, Where: t.Name, Algorithm: Algorithm{Name: name}})
 			return &it
 		}
 		row.Protocol = one(AreaTLSProtocol, t.Protocol)
@@ -172,29 +241,59 @@ func Analyze(c store.HostCrypto) *Inventory {
 			inv.TLSPQ++
 		}
 	}
-	for _, p := range c.NginxProtocols {
-		if it := add(AreaNginxProto, "nginx config", p, 0); notable(it) {
+	nginx := func(area, name string) {
+		it := add(Item{Area: area, Where: "nginx config", Algorithm: Algorithm{Name: name}})
+		if ok, tested := c.TLSAccept[it.Probe()]; tested && !ok {
+			it.Refused = true
+		}
+		if notable(it) {
 			inv.Nginx = append(inv.Nginx, *it)
 		}
 	}
+	for _, p := range c.NginxProtocols {
+		nginx(AreaNginxProto, p)
+	}
 	for _, g := range c.NginxCurves {
-		if it := add(AreaNginxCurve, "nginx config", g, 0); notable(it) {
-			inv.Nginx = append(inv.Nginx, *it)
-		}
+		nginx(AreaNginxCurve, g)
 	}
 	for _, x := range c.NginxCiphers {
 		if strings.HasPrefix(x, "!") || strings.HasPrefix(x, "-") || strings.Contains(x, "+") ||
 			(!strings.Contains(x, "-") && !strings.HasPrefix(x, "TLS_")) {
 			continue // an exclusion or a keyword (HIGH, aNULL, ...), not a suite
 		}
-		if it := add(AreaNginxCiphers, "nginx config", x, 0); notable(it) {
-			inv.Nginx = append(inv.Nginx, *it)
+		nginx(AreaNginxCiphers, x)
+	}
+	for _, it := range inv.Items {
+		if it.Status == StatusWeak && it.InUse() {
+			inv.Weak = append(inv.Weak, it)
 		}
 	}
 	if len(inv.Weak) > 0 {
 		inv.Severity = "medium"
 	}
+	inv.Issues = issues(inv)
 	return inv
+}
+
+// Probe is the collector's acceptance probe (store.TLSAccepts) that
+// tests an nginx setting, or "".
+func (i Item) Probe() string {
+	switch strings.ToLower(i.Name) {
+	case "tlsv1", "tlsv1.0":
+		return "tls1"
+	case "tlsv1.1":
+		return "tls1_1"
+	}
+	if i.Area != AreaNginxCiphers && i.Area != AreaTLSCipher {
+		return ""
+	}
+	switch {
+	case strings.Contains(i.Note, "3DES"):
+		return "3des"
+	case strings.HasPrefix(i.Note, "RSA key exchange"):
+		return "rsakex"
+	}
+	return ""
 }
 
 // ignoredSSH are names in sshd's lists that aren't algorithms: protocol
