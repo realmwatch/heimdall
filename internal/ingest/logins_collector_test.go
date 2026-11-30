@@ -96,6 +96,7 @@ func TestLoginWatchFormats(t *testing.T) {
 			"I 2026-10-25 192.0.2.10 1 1 28800 28800 1",    // failed, then got in
 			"I 2026-10-25 203.0.113.77 1 1 32700 32701 0",
 			"I 2026-10-25 203.0.113.9 1 1 32940 32940 0", // got in before it failed: not "then succeeded"
+			"K 2026-10-25 RSA 1",                         // the public-key login's key type, never its fingerprint
 		),
 		// RHEL /var/log/secure: IPv6; PAM naming the client by host name
 		// (UseDNS) joins sshd's line by PID, or counts in the total only.

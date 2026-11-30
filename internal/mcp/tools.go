@@ -100,6 +100,9 @@ func (s *Server) registerTools() {
 		description: "One host: OS and lifecycle, runtimes, finding counts and top findings, sites, containers, last check-in, " +
 			"release_leftovers (apt sources and packages an in-place release upgrade left, and what loads them), " +
 			"node_installs (every Node.js binary: path, version, major, kind apt/opt/nvm/other, whether it runs, the sites using it; each site has node_bin, node_version and node_requirement), " +
+			"crypto (the cryptographic inventory: every algorithm its SSH and served TLS use, each with area, where, family, status ok/legacy/weak, " +
+			"hybrid, post_quantum and quantum_vulnerable; weak items, the first post-quantum SSH key exchange (ssh_pq) and how many TLS names negotiated a post-quantum group; " +
+			"null before collector 0.5.52), " +
 			"and its machine ID hash. Name it by hostname, or by machine (the hex SHA-256 of \"heimdall-machine:\" and /etc/machine-id).",
 		schema: obj(map[string]any{"host": str("Hostname"), "machine": str("Machine ID hash, instead of host"), "org": orgArg}),
 		run: func(ctx context.Context, c caller, a map[string]any) (any, error) {
@@ -119,7 +122,7 @@ func (s *Server) registerTools() {
 				if rh.Name == h.Name {
 					truncated := len(rh.Findings) > maxItems
 					rh.Findings = first(rh.Findings, maxItems)
-					return map[string]any{"host": rh, "machine": machine, "findings_truncated": truncated, "node_installs": rh.NodeInstalls()}, nil
+					return map[string]any{"host": rh, "machine": machine, "findings_truncated": truncated, "node_installs": rh.NodeInstalls(), "crypto": rh.Crypto}, nil
 				}
 			}
 			return map[string]any{"host": h.Name, "org": h.OrgSlug, "machine": machine, "status": "registered, never reported"}, nil

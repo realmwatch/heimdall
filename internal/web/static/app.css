@@ -1467,3 +1467,15 @@ details.cmd-alt[open] > summary { margin-bottom: 8px; }
 .ai-leftovers .ai-head h3 { margin: 0; }
 .leftover-details { margin-top: 12px; }
 .leftover-details > summary { cursor: pointer; font-weight: 600; }
+
+/* Crypto inventory (host card and /crypto). */
+.crypto-alg { white-space: nowrap; }
+.crypto-alg code { font-size: 12.5px; }
+.crypto-alg.crypto-weak code { color: var(--crit-fg); }
+.crypto-weak { margin: 0 0 12px; padding-left: 18px; }
+.crypto-weak li { margin: 2px 0; }
+.crypto-facts { margin: 0 0 8px; display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; }
+.crypto-facts dt { font-size: 12px; color: var(--muted); }
+.crypto-facts dd { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.crypto-search { margin: 10px 0 14px; }
+@media (max-width: 760px) { .crypto-facts { grid-template-columns: 1fr; } .crypto-facts dt { margin-top: 6px; } }

@@ -297,3 +297,26 @@ its pending updates are likely incomplete (report.AptStaleAfter). */}}
 {{/* nginxbadges: a finding's nginx.org source and whether its part of
      nginx is in use here (report.Finding). */}}
 {{define "nginxbadges"}}{{if fromPHP .Advisory}} <a class="badge muted" href="{{phpAdvisoryURL .Advisory}}" rel="noopener noreferrer" title="From the PHP project's own advisories. This server's PHP is a third-party build (Ondřej Surý's, say), which the distro's advisories can't judge, so these are the ones that apply. The part of PHP the flaw is in is installed here">php-src</a>{{end}}{{if fromNginx .Advisory}} <a class="badge muted" href="https://nginx.org/en/security_advisories.html" rel="noopener noreferrer" title="From nginx.org's own advisories. On nginx.org's builds they're the only ones that apply; on a distro's build, one stands in until the distro publishes its own record of the CVE, and offers no fix until then">nginx.org</a>{{end}}{{if .ExposureLabel}} <span class="badge {{if .Exposed}}warn{{else}}muted{{end}}" title="{{if .Exposed}}This server's nginx configuration uses it: the flaw is reachable{{else}}This server's nginx configuration doesn't use it, so the flaw isn't reachable as configured. Update anyway: a config change can turn it on{{end}}">{{.ExposureLabel}}</span>{{end}}{{end}}
+
+{{/* cryptoalg: one algorithm from the crypto inventory (cryptoinv.Item or
+     cryptoinv.Algorithm), its status and whether it's a post-quantum hybrid. */}}
+{{define "cryptoalg"}}<span class="crypto-alg crypto-{{.Status}}" title="{{.Family}}{{if .Hybrid}}, post-quantum hybrid{{else if .PostQuantum}}{{if or (eq (print .Family) "lattice-cyclotomic") (eq (print .Family) "lattice-ntru-prime") (eq (print .Family) "hash-based")}}, post-quantum{{end}}{{else if .QuantumVulnerable}}, quantum-vulnerable{{end}}{{with .Note}}: {{.}}{{end}}"><code>{{.Name}}</code>{{if eq (print .Status) "weak"}} <span class="pill bad">weak</span>{{else if eq (print .Status) "legacy"}} <span class="pill warn">legacy</span>{{end}}{{if .Hybrid}} <span class="pill ok">PQ hybrid</span>{{end}}</span>{{end}}
+
+{{/* cryptocard: a host's cryptographic inventory (report.Host.Crypto). */}}
+{{define "cryptocard"}}<section class="card crypto" id="crypto" aria-labelledby="crypto-h">
+  <div class="section-head"><h2 id="crypto-h">Cryptography{{with .Severity}} <span class="sev sev-{{sev .}}">{{.}}</span>{{end}}</h2><a class="small" href="/crypto">Fleet inventory</a></div>
+  {{with .Weak}}<p class="small">Weak now: broken or disallowed algorithms this server still uses or offers. Each should be turned off or replaced.</p>
+  <ul class="crypto-weak">{{range .}}<li>{{template "cryptoalg" .}} <span class="muted small">{{.Label}}{{if and (ne .Where "sshd") (ne .Where "nginx config")}} · {{.Where}}{{end}}{{with .Note}} · {{.}}{{end}}</span></li>{{end}}</ul>{{end}}
+  <h3>SSH</h3>
+  <dl class="crypto-facts">
+    <dt>Post-quantum key exchange</dt><dd>{{if .SSHKnown}}{{with .SSHPQ}}<span class="pill ok">yes</span> <code>{{.}}</code>{{else}}<span class="pill warn" title="OpenSSH 9.0 and later offer sntrup761x25519-sha512 by default, and 9.9 and later mlkem768x25519-sha256. Older OpenSSH (Ubuntu 22.04 has 8.9) needs an OS upgrade">no</span>{{end}}{{if .SSHFromFiles}} <span class="muted small">(sshd_config's explicit settings only; OpenSSH's defaults may add more)</span>{{end}}{{else}}<span class="muted">unknown</span>{{end}}</dd>
+    <dt>Host keys</dt><dd>{{range .HostKeys}}{{template "cryptoalg" .}} {{else}}<span class="muted">none readable</span>{{end}}</dd>
+    {{with .SSH}}<dt>Notable algorithms</dt><dd>{{range .}}{{template "cryptoalg" .}} {{end}}</dd>{{end}}
+    <dt>Logins by key type</dt><dd>{{range .Logins}}{{template "cryptoalg" .}} <span class="muted small">×{{.Count}}</span> {{else}}<span class="muted small">{{if .LoginsWatched}}no key logins today or yesterday{{else}}needs the login watch (it reads sshd's log as root; the collector can't read anyone's authorized_keys){{end}}</span>{{end}}</dd>
+  </dl>
+  <h3>TLS served on 443</h3>
+  {{if .TLS}}<div class="scroll"><table class="small crypto-tls"><thead><tr><th>Name</th><th>Protocol</th><th>Key exchange</th><th>Cipher</th><th>Certificate key</th><th>Signature</th><th>Expires</th></tr></thead><tbody>
+  {{range .TLS}}<tr><td>{{.Name}}</td><td>{{with .Protocol}}{{template "cryptoalg" .}}{{end}}</td><td>{{with .Group}}{{template "cryptoalg" .}}{{end}}{{if not .PQ}} <span class="pill muted" title="Not post-quantum. nginx offers X25519MLKEM768 with OpenSSL 3.5 or later (ssl_ecdh_curve X25519MLKEM768:X25519)">no PQ</span>{{end}}</td><td>{{with .Cipher}}{{template "cryptoalg" .}}{{end}}</td><td>{{with .Key}}{{template "cryptoalg" .}}{{end}}</td><td>{{with .Sig}}{{template "cryptoalg" .}}{{end}}</td><td>{{with .Expires}}<span title="{{fullDate .}}">{{date .}}</span>{{end}}</td></tr>{{end}}
+  </tbody></table></div>{{else}}<p class="muted small">No handshake: nothing listens on 443, openssl isn't installed, or no site has a name.</p>{{end}}
+  {{with .Nginx}}<p class="small">nginx's settings: {{range .}}{{template "cryptoalg" .}} {{end}}</p>{{end}}
+</section>{{end}}

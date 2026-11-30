@@ -15,6 +15,8 @@ For each source address, per server and UTC day:
 
 Each day also gets a total, which includes addresses past the caps below.
 
+It also counts successful public-key logins by key type (RSA, ED25519, ...), for the [crypto inventory](crypto.md): just the type, from the `ssh2: <TYPE> SHA256:...` end of sshd's line, never the fingerprint or the user (collector 0.5.52 and later).
+
 **Never sent to the hub:** usernames, log lines, or anything else from the log. To count distinct usernames, the server keeps a short hash of each one in a root-only file next to the counts, for today and yesterday only; the names themselves are never written anywhere new.
 
 It's **off by default** and turned on per server.

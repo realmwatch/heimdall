@@ -44,6 +44,7 @@ have() { command -v "$1" >/dev/null 2>&1; }
 #
 #   C <epoch-first> <epoch-last> <ip> <attempts> <user-hash>...
 #   A <epoch> <ip>
+#   K <epoch> <key-type>     (a public-key login: RSA, ED25519, ...)
 #
 # Lines come from the journal (short-iso, UTC), RFC 3339 syslog (Debian 12
 # rsyslog) or traditional syslog ("Oct 25 06:12:01", local time, no year:
@@ -119,6 +120,10 @@ BEGIN {
 	at = stamp(); if (at < 0) next
 	msg = substr($0, index($0, " " tag " ") + length(tag) + 2)
 	sub(/[ \t\r]+$/, "", msg); sub(/ \[preauth\]$/, "", msg)
+	# The key type a public-key login used ("ssh2: RSA SHA256:..."): only
+	# the type is kept, never the fingerprint.
+	ktype = ""
+	if (match(msg, / ssh2: [A-Z0-9-]+ SHA256:[A-Za-z0-9+\/=]+$/)) { ktype = substr(msg, RSTART + 7); sub(/ .*/, "", ktype) }
 	sub(/ ssh2: [A-Z0-9-]+ SHA256:[A-Za-z0-9+\/=]+$/, "", msg); sub(/ ssh2$/, "", msg)
 
 	if (msg ~ /^Failed [^ ]+ for /) {
@@ -129,6 +134,7 @@ BEGIN {
 	} else if (msg ~ /^Accepted [^ ]+ for [^ ]+ from [^ ]+ port [0-9]+( |$)/) {
 		# An account that exists, so its name has no spaces.
 		split(msg, w, " "); if (tail(w[6])) print "A", at, IP
+		if (w[2] == "publickey" && length(ktype) <= 24 && ktype != "") print "K", at, ktype
 	} else if (msg ~ /^Invalid user /) {
 		rest = substr(msg, 14)
 		if (rest ~ /^from /) rest = " " rest # an empty username
@@ -174,8 +180,10 @@ END {
 #   # heimdall-logins v1 <source> <updated>
 #   D <day> <failures> <addresses>
 #   I <day> <ip> <failures> <usernames> <first> <last> <succeeded>
+#   K <day> <key-type> <logins>
 #
-# first and last are seconds into the (UTC) day. succeeded is 1 when a
+# K counts successful public-key logins by key type (the collector's
+# crypto inventory reads them). first and last are seconds into the (UTC) day. succeeded is 1 when a
 # login from the address succeeded after its first failure that day. At
 # most 5,000 addresses a day are kept; past that, failures only add to the
 # day's total.
@@ -199,6 +207,7 @@ BEGIN {
 	keep[civil(today)] = today; keep[civil(today - 1)] = today - 1
 }
 FILENAME == counts && $1 == "D" && ($2 in keep) { total[$2] = $3 + 0; next }
+FILENAME == counts && $1 == "K" && ($2 in keep) && NF == 4 && $3 ~ /^[A-Z0-9-]+$/ { if (!(($2, $3) in kc)) knames[++nk] = $2 SUBSEP $3; kc[$2, $3] += $4; next }
 FILENAME == counts && $1 == "I" && ($2 in keep) && NF == 8 {
 	if (row($2, $3)) { fl[$2, $3] = $4 + 0; nu[$2, $3] = $5 + 0; fa[$2, $3] = $6 + 0; la[$2, $3] = $7 + 0; ok[$2, $3] = $8 + 0 }
 	next
@@ -206,6 +215,11 @@ FILENAME == counts && $1 == "I" && ($2 in keep) && NF == 8 {
 FILENAME == userfile && $1 == "U" && ($2 in keep) && NF == 4 { hu[$2, $3, $4] = 1; next }
 FILENAME == counts || FILENAME == userfile { next }
 $1 == "A" && NF == 3 { acc[++nacc] = $2 " " $3; next }
+$1 == "K" && NF == 3 && $3 ~ /^[A-Z0-9-]+$/ {
+	day = civil(int($2 / 86400))
+	if ((day in keep) && (((day, $3) in kc) || nk < 40)) { if (!((day, $3) in kc)) knames[++nk] = day SUBSEP $3; kc[day, $3]++ }
+	next
+}
 $1 == "C" && NF >= 5 {
 	dn = int($2 / 86400); day = civil(dn)
 	if (!(day in keep)) next
@@ -224,6 +238,7 @@ END {
 	}
 	print "# heimdall-logins v1 " source " " int(now) > out
 	for (day in keep) if (total[day] > 0 || nips[day] > 0) print "D", day, total[day] + 0, nips[day] + 0 > out
+	for (i = 1; i <= nk; i++) { split(knames[i], p, SUBSEP); print "K", p[1], p[2], kc[knames[i]] > out }
 	for (i = 1; i <= nrows; i++) {
 		split(rows[i], p, SUBSEP)
 		if (fl[rows[i]] > 0) print "I", p[1], p[2], fl[rows[i]], nu[rows[i]], fa[rows[i]], la[rows[i]], ok[rows[i]] > out

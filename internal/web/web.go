@@ -250,6 +250,7 @@ func New(cfg Config, st *store.Store, a Authenticator, search SearchFunc, log *s
 	mux.HandleFunc("POST /anomalies/{id}/{action}", s.requireAuth(s.anomalyAction))
 	mux.HandleFunc("POST /anomalies/bulk", s.requireAuth(s.anomalyBulk))
 	mux.HandleFunc("GET /drift", s.requireAuth(s.withScope(s.driftPage)))
+	mux.HandleFunc("GET /crypto", s.requireAuth(s.withScope(s.cryptoPage))) // crypto inventory (crypto.go)
 	mux.HandleFunc("GET /plans", s.requireAuth(s.plansPage))
 	mux.HandleFunc("POST /plans", s.requireAuth(s.planCreate))
 	mux.HandleFunc("GET /plans/{id}", s.requireAuth(s.planPage))
@@ -683,6 +684,7 @@ func parsePages() (map[string]*template.Template, error) {
 	names = append(names, "alerts", "defense", "more")           // the phone layout's tabs (phone.go)
 	names = append(names, "notifications")                       // push notifications (notifications.go)
 	names = append(names, "updates")                             // Admin > Updates (upgrades.go)
+	names = append(names, "crypto")                              // crypto inventory (crypto.go)
 	pages := make(map[string]*template.Template, len(names))
 	for _, n := range names {
 		t, err := template.New(n).Funcs(funcs).ParseFS(templatesFS, "templates/layout.html", "templates/partials.html", "templates/ai.html", "templates/"+n+".html")
@@ -788,6 +790,7 @@ var funcs = template.FuncMap{
 		return "unknown"
 	},
 	"join":           strings.Join,
+	"cryptoURL":      cryptoQuery,
 	"collectorFlags": collectorFlags,
 	// findings passes a findings list to the findingsSplit partial along
 	// with whether to show it all, and the URL that shows it all.

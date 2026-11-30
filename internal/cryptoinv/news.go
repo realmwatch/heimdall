@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package cryptoinv
+
+import (
+	"regexp"
+	"strings"
+	"sync"
+)
+
+// familyTerms are the words news uses for each family. They're specific
+// on purpose: "RSA" alone would match every RSA Conference story, so RSA
+// matches only with a key size.
+var familyTerms = map[Family][]string{
+	FamilyRSA:        {"RSA-1024", "RSA 1024", "RSA-2048", "RSA 2048", "RSA-3072", "RSA 3072", "RSA-4096", "RSA 4096", "RSA keys", "RSA encryption", "RSA signatures"},
+	FamilyDSA:        {"DSA"},
+	FamilyECDSA:      {"ECDSA", "P-256", "secp256r1", "prime256v1", "P-384", "secp384r1"},
+	FamilyEdDSA:      {"Ed25519", "EdDSA", "Ed448"},
+	FamilyDH:         {"Diffie-Hellman", "Logjam", "ffdhe"},
+	FamilyECDH:       {"X25519", "Curve25519", "ECDH", "ECDHE"},
+	FamilyLatticeCyc: {"ML-KEM", "MLKEM", "Kyber", "ML-DSA", "Dilithium", "module lattice", "module lattices", "cyclotomic"},
+	FamilyLatticeNTR: {"sntrup761", "sntrup", "NTRU Prime"},
+	FamilyHashBased:  {"SLH-DSA", "SPHINCS+"},
+}
+
+// nameTerms are extra words for single algorithms.
+var nameTerms = map[string][]string{
+	"ssh-rsa":                       {"SHA-1", "SHA1"},
+	"sha1withrsaencryption":         {"SHA-1", "SHA1", "SHAttered"},
+	"hmac-sha1":                     {"SHA-1", "SHA1"},
+	"3des-cbc":                      {"3DES", "Sweet32"},
+	"chacha20-poly1305@openssh.com": {"Terrapin", "ChaCha20-Poly1305"},
+	"tlsv1":                         {"TLS 1.0"},
+	"tlsv1.0":                       {"TLS 1.0"},
+	"tlsv1.1":                       {"TLS 1.1"},
+	"tlsv1.2":                       {"TLS 1.2"},
+	"tlsv1.3":                       {"TLS 1.3"},
+}
+
+// Terms are the words that, in a news incident, name a (or its family).
+func (a Algorithm) Terms() []string {
+	t := []string{a.Name}
+	t = append(t, familyTerms[a.Family]...)
+	return append(t, nameTerms[strings.ToLower(a.Name)]...)
+}
+
+var termCache sync.Map // term → *regexp.Regexp
+
+// Mentions reports whether text names a (or its family) as a word.
+func (a Algorithm) Mentions(text string) bool {
+	for _, t := range a.Terms() {
+		if len(t) < 3 {
+			continue
+		}
+		re, ok := termCache.Load(t)
+		if !ok {
+			re, _ = termCache.LoadOrStore(t, regexp.MustCompile(`(?i)(^|[^A-Za-z0-9])`+regexp.QuoteMeta(t)+`([^A-Za-z0-9]|$)`))
+		}
+		if re.(*regexp.Regexp).MatchString(text) {
+			return true
+		}
+	}
+	return false
+}
