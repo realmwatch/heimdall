@@ -29,7 +29,7 @@ export LC_ALL=C
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 
-VERSION=0.5.51
+VERSION=0.5.52
 FORMAT=heimdall.snapshot/v4
 
 die() { printf 'heimdall-collect: %s\n' "$*" >&2; exit 1; }
@@ -919,6 +919,232 @@ site_repos() {
 		done
 		printf '%s' "$out"
 	}
+}
+
+# ── Cryptographic inventory (sent as X-Heimdall-Crypto) ────────────────────
+# What the server's SSH and TLS use, by exact algorithm name, for the
+# hub's catalog (internal/cryptoinv): the SSH host keys' types and sizes,
+# the algorithms sshd offers, the key types people logged in with (from
+# the login watch, which reads sshd's log as root; the collector can't
+# read anyone's authorized_keys), and what nginx serves on 443 for each
+# site name, from a TLS handshake with 127.0.0.1. Only names, sizes and
+# dates are sent: never a key, fingerprint, certificate or username.
+
+# crypto_hostkeys: "hostkey=<TYPE>:<bits>" for each readable SSH host
+# public key. HEIMDALL_SSH_DIR and HEIMDALL_SSH_KEYGEN are for tests.
+crypto_hostkeys() {
+	for f in "${HEIMDALL_SSH_DIR:-/etc/ssh}"/ssh_host_*_key.pub; do
+		if [ ! -f "$f" ] || [ ! -r "$f" ]; then continue; fi
+		t='' b=-
+		kg=${HEIMDALL_SSH_KEYGEN:-ssh-keygen}
+		if have "$kg" && l=$("$kg" -lf "$f" 2>/dev/null); then
+			b=${l%% *} t=${l##*(}
+			t=${t%)}
+		fi
+		case $t in '' | *[!A-Z0-9-]*)
+			case $(cut -d ' ' -f1 "$f" 2>/dev/null) in
+			ssh-ed25519) t=ED25519 b=256 ;;
+			ssh-ed448) t=ED448 b=456 ;;
+			ssh-rsa) t=RSA b=- ;;
+			ssh-dss) t=DSA b=1024 ;;
+			ecdsa-sha2-nistp256) t=ECDSA b=256 ;;
+			ecdsa-sha2-nistp384) t=ECDSA b=384 ;;
+			ecdsa-sha2-nistp521) t=ECDSA b=521 ;;
+			*) continue ;;
+			esac
+			;;
+		esac
+		case $b in '' | *[!0-9]*) b=- ;; esac
+		printf 'hostkey=%s:%s\n' "$t" "$b"
+	done
+}
+
+# crypto_ssh: "sshsrc=<g|files> kex=<list> ciphers=... macs=...
+# hostkeyalgs=... pubkeyalgs=..." from `sshd -G` (every effective list)
+# or, failing that, the lines sshd_config sets itself ("-" when it
+# doesn't: OpenSSH's defaults apply). Nothing when neither is readable.
+crypto_ssh() {
+	cfg=${HEIMDALL_SSHD_CONFIG:-/etc/ssh/sshd_config}
+	sshd=${HEIMDALL_SSHD:-$(command -v sshd 2>/dev/null || true)}
+	if [ -n "$sshd" ] && [ -x "$sshd" ] &&
+		conf=$("$sshd" -G -f "$cfg" 2>/dev/null) && printf '%s\n' "$conf" | grep -q '^port '; then
+		src=g
+	elif [ -r "$cfg" ]; then
+		src=files conf=$(ssh_config_files "$cfg")
+	else
+		return 0
+	fi
+	printf '%s\n' "$conf" | awk -v src="$src" '
+		$1 == "#end" { inmatch = 0; next }
+		{ sub(/#.*/, ""); sub(/=/, " "); if (NF < 2) next; k = tolower($1); n = "" }
+		k == "match" { inmatch = (tolower($2) != "all"); next }
+		inmatch { next }
+		k == "kexalgorithms" { n = "kex" }
+		k == "ciphers" { n = "ciphers" }
+		k == "macs" { n = "macs" }
+		k == "hostkeyalgorithms" { n = "hostkeyalgs" }
+		k == "pubkeyacceptedalgorithms" || k == "pubkeyacceptedkeytypes" { n = "pubkeyalgs" }
+		n != "" && !(n in val) { val[n] = $2 }
+		END {
+			printf "sshsrc=%s", src
+			split("kex ciphers macs hostkeyalgs pubkeyalgs", names, " ")
+			for (i = 1; i <= 5; i++) printf " %s=%s", names[i], (names[i] in val ? substr(val[names[i]], 1, 1200) : "-")
+			print ""
+		}'
+}
+
+# crypto_logins: "loginkeys=<TYPE>:<n>,..." (or "loginkeys=-" for none),
+# successful public-key logins by key type over the login watch's window,
+# when its counts are readable. HEIMDALL_LOGIN_COUNTS is for tests.
+crypto_logins() {
+	c=${HEIMDALL_LOGIN_COUNTS:-/var/lib/heimdall-logins/counts}
+	[ -r "$c" ] || return 0
+	awk '$1 == "K" && NF == 4 && $3 ~ /^[A-Z0-9-]+$/ && $4 ~ /^[0-9]+$/ { n[$3] += $4 }
+		END { for (t in n) s = s (s == "" ? "" : ",") t ":" n[t]; print "loginkeys=" (s == "" ? "-" : s) }' "$c"
+}
+
+# crypto_nginx: "nginxtls=protocols:<a>,<b>;curves:<a>,<b>;ciphers:<a>,<b>",
+# every value of ssl_protocols, ssl_ecdh_curve and ssl_ciphers in nginx's
+# config and the files it includes. Nothing without nginx or any of them.
+crypto_nginx() {
+	conf=${HEIMDALL_NGINX_CONF:-/etc/nginx/nginx.conf}
+	[ -r "$conf" ] || return 0
+	awk -v dir="$(dirname "$conf")" -v main="$conf" '
+		function expand(file, depth,   line, t, n, i) {
+			if (depth > 8 || nfiles >= 300 || (file in opened)) return
+			opened[file] = 1; nfiles++
+			while ((getline line < file) > 0) {
+				sub(/#.*/, "", line)
+				gsub(/;/, " ; ", line); gsub(/[{}]/, " ; ", line)
+				n = split(line, t, /[ \t\r]+/)
+				for (i = 1; i <= n; i++) if (t[i] != "") tok(t[i], depth)
+			}
+			close(file); delete opened[file]
+		}
+		function include(pat, depth,   cmd, f, files, n, i) {
+			gsub(/["\047]/, "", pat)
+			if (pat !~ /^[A-Za-z0-9._\/*?@+-]+$/) return
+			if (pat !~ /^\//) pat = dir "/" pat
+			cmd = "for f in " pat "; do [ -f \"$f\" ] && [ -r \"$f\" ] && printf \"%s\\n\" \"$f\"; done"
+			n = 0
+			while ((cmd | getline f) > 0) files[++n] = f
+			close(cmd)
+			for (i = 1; i <= n; i++) expand(files[i], depth + 1)
+		}
+		function add(kind, v,   parts, n, i) {
+			gsub(/["\047]/, "", v)
+			n = split(v, parts, ":")
+			for (i = 1; i <= n; i++) {
+				if (parts[i] == "" || parts[i] == "auto" || parts[i] !~ /^[A-Za-z0-9.@_!+^-]+$/ || ((kind, parts[i]) in seen) || cnt[kind] >= 30) continue
+				seen[kind, parts[i]] = 1; cnt[kind]++
+				list[kind] = list[kind] (list[kind] == "" ? "" : ",") parts[i]
+			}
+		}
+		function tok(x, depth,   i, pat) {
+			if (x != ";") { st[++ns] = x; return }
+			if (ns >= 2 && st[1] == "include") { pat = st[2]; ns = 0; include(pat, depth); return }
+			if (st[1] == "ssl_protocols") for (i = 2; i <= ns; i++) add("protocols", st[i])
+			if (st[1] == "ssl_ecdh_curve") for (i = 2; i <= ns; i++) add("curves", st[i])
+			if (st[1] == "ssl_ciphers") for (i = 2; i <= ns; i++) add("ciphers", st[i])
+			ns = 0
+		}
+		BEGIN {
+			expand(main, 0)
+			if (list["protocols"] list["curves"] list["ciphers"] == "") exit
+			printf "nginxtls=protocols:%s;curves:%s;ciphers:%s\n", list["protocols"], list["curves"], list["ciphers"]
+		}'
+}
+
+# crypto_listening PORT: whether something listens on PORT (any address).
+crypto_listening() {
+	net=${HEIMDALL_PROC_NET:-/proc/net}
+	hex=$(printf '%04X' "$1")
+	cat "$net/tcp" "$net/tcp6" 2>/dev/null | awk -v p="$hex" '
+		$4 == "0A" { n = split($2, a, ":"); if (toupper(a[n]) == p) { found = 1; exit } }
+		END { exit !found }'
+}
+
+# crypto_tls NAME: "<proto>|<cipher>|<group>|<TYPE>:<bits>|<sigalg>|<notAfter>"
+# for a TLS handshake with 127.0.0.1:443 naming NAME (SNI), "-" for each
+# part unknown; nothing when the handshake fails. HEIMDALL_OPENSSL is for
+# tests.
+crypto_tls() {
+	ossl=${HEIMDALL_OPENSSL:-openssl}
+	o=$(timeout 5 "$ossl" s_client -connect "127.0.0.1:${HEIMDALL_TLS_PORT:-443}" -servername "$1" </dev/null 2>&1) || true
+	s=$(printf '%s\n' "$o" | awk '
+		/^New, / { p = $2; c = $5; sub(/,$/, "", p) }
+		/^ *Protocol *: / { if (p == "" || p == "(NONE)") p = $3 }
+		/^Negotiated TLS1\.3 group: / { g = $4 }
+		/^Server Temp Key: / {
+			sub(/^Server Temp Key: /, ""); n = split($0, f, /, */)
+			if (f[1] == "DH") t = "DH-" f[2] + 0
+			else if (f[1] == "ECDH" && n >= 3) t = f[2]
+			else t = f[1]
+		}
+		END {
+			if (p == "" || p == "(NONE)" || c == "" || c == "(NONE)") exit 1
+			if (g == "") g = t
+			printf "%s|%s|%s", p, c, (g == "" ? "-" : g)
+		}') || return 1
+	cert=$(printf '%s\n' "$o" | awk '/-----BEGIN CERTIFICATE-----/ { on = 1 } on { print } /-----END CERTIFICATE-----/ { if (on) exit }')
+	key=- sig=- end=-
+	if [ -n "$cert" ] && x=$(printf '%s\n' "$cert" | "$ossl" x509 -noout -text -enddate 2>/dev/null); then
+		k=$(printf '%s\n' "$x" | awk '
+			/Public Key Algorithm:/ && t == "" { a = $NF
+				t = (a == "rsaEncryption" || a == "rsassaPss") ? "RSA" : a == "id-ecPublicKey" ? "ECDSA" : a == "dsaEncryption" ? "DSA" : toupper(a) }
+			/Public-Key: \(/ && b == "" { b = $0; sub(/.*\(/, "", b); sub(/ bit.*/, "", b) }
+			/Signature Algorithm:/ && s == "" { s = $NF }
+			END { if (b !~ /^[0-9]+$/) b = "-"; printf "%s:%s %s", (t == "" ? "-" : t), b, (s == "" ? "-" : s) }')
+		key=${k%% *} sig=${k#* }
+		case $key in -:*) key=- ;; esac
+		d=$(printf '%s\n' "$x" | sed -n 's/^notAfter=//p' | head -n 1)
+		if [ -n "$d" ]; then
+			end=$(date -u -d "$d" +%s 2>/dev/null) || end=-
+		fi
+	fi
+	case $end in '' | *[!0-9]*) end=- ;; esac
+	printf '%s|%s|%s|%s\n' "$s" "$key" "$sig" "$end"
+}
+
+# crypto_state: the X-Heimdall-Crypto value for the sites in a snapshot on
+# stdin (for their server names), at most about 6 KB:
+#
+#   v1 hostkey=<TYPE>:<bits> ... sshsrc=<g|files> kex=<a>,<b> ciphers=...
+#      macs=... hostkeyalgs=... pubkeyalgs=... loginkeys=<TYPE>:<n>,...
+#      nginxtls=protocols:...;curves:...;ciphers:...
+#      tls=<name>|<proto>|<cipher>|<group>|<TYPE>:<bits>|<sigalg>|<notAfter> ...
+#
+# The TLS handshakes need openssl and timeout, and something listening on
+# 443; at most 25 names, 5 seconds each.
+crypto_state() {
+	out=v1
+	parts=$({
+		crypto_hostkeys
+		crypto_ssh
+		crypto_logins
+		crypto_nginx
+	} | tr -cd 'A-Za-z0-9._@+=:,;!^ \n-')
+	set -f # the parts are words, not globs
+	for e in $parts; do
+		[ $((${#out} + ${#e} + 1)) -le 6000 ] || continue
+		out="$out $e"
+	done
+	set +f
+	if have "${HEIMDALL_OPENSSL:-openssl}" && have timeout && crypto_listening "${HEIMDALL_TLS_PORT:-443}"; then
+		names=$(sed -n 's/.*"server_names": \[\([^]]*\)\].*/\1/p' | tr ',' '\n' | tr -d ' "' |
+			grep -E '^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$' |
+			grep -vE '^[0-9.]+$' | awk '!seen[tolower($0)]++' | head -n 25)
+		for n in $names; do
+			r=$(crypto_tls "$n" | tr -cd 'A-Za-z0-9._@+=:,|-') || continue
+			[ -n "$r" ] || continue
+			e="tls=$n|$r"
+			[ $((${#out} + ${#e} + 1)) -le 6000 ] || break
+			out="$out $e"
+		done
+	else
+		cat >/dev/null
+	fi
+	printf '%s' "$out"
 }
 
 # ── Site branches (sent as X-Heimdall-Site-Branches) ───────────────────────
@@ -2111,6 +2337,9 @@ push() {
 	php_header="header = \"X-Heimdall-PHP: $(php_state | tr -cd 'a-z0-9.=, -' | cut -c1-200)\""
 	# Node.js binaries, which run, and each site's (node_state).
 	node_header="header = \"X-Heimdall-Node: $(node_state <"$tmp/snapshot.json" | tr -cd 'A-Za-z0-9._~/@+=|*^<>: -' | cut -c1-4096)\""
+	# SSH host keys, sshd's algorithms, login key types and what nginx
+	# serves on 443 (crypto_state). Algorithm names, sizes and dates only.
+	crypto_header="header = \"X-Heimdall-Crypto: $(crypto_state <"$tmp/snapshot.json" | tr -cd 'A-Za-z0-9._@+=:,;|!^ -' | cut -c1-6000)\""
 	# Live patching: applied, and the CVEs the patch fixes (livepatch_state).
 	livepatch_header=
 	lp_state=$(livepatch_state | tr -cd 'A-Za-z0-9.=,_ -' | cut -c1-6000)
@@ -2144,7 +2373,7 @@ push() {
 	status=$(printf '%s\n' \
 		"header = \"Authorization: Bearer $token\"" \
 		'header = "Content-Type: application/json"' \
-		"$encoding" "$cacert" "$hostname_header" "$machine_header" "$triggers_header" "$agents_header" "$repos_header" "$branches_header" "$sites_header" "$php_header" "$node_header" "$apt_header" "$livepatch_header" "$ssh_header" "$release_header" "$origins_header" "$nginx_header" "$(privilege_config)" "$(logins_config)" |
+		"$encoding" "$cacert" "$hostname_header" "$machine_header" "$triggers_header" "$agents_header" "$repos_header" "$branches_header" "$sites_header" "$php_header" "$node_header" "$crypto_header" "$apt_header" "$livepatch_header" "$ssh_header" "$release_header" "$origins_header" "$nginx_header" "$(privilege_config)" "$(logins_config)" |
 		"$curl" --config - --silent --show-error \
 			--proto '=https,http' --tlsv1.2 \
 			--connect-timeout 10 --max-time 120 \
@@ -2476,7 +2705,7 @@ set_hub() {
 usage() {
 	cat >&2 <<'EOF'
 usage: heimdall-collect --print | --push | --push-trips | --trips |
-                        --site-repos | --site-branches | --sites | --php | --node | --apt |
+                        --site-repos | --site-branches | --sites | --php | --node | --crypto | --apt |
                         --livepatch | --ssh |
                         --release | --origins | --nginx | --deploy-watches |
                         --logins | --version
@@ -2502,6 +2731,9 @@ usage: heimdall-collect --print | --push | --push-trips | --trips |
                 line's and the running PHP-FPMs')
   --node        print the Node.js binaries, which run, and each site's Node,
                 as --push would send them
+  --crypto      print the cryptographic inventory --push would send: SSH host
+                key types, sshd's algorithms, login key types and what nginx
+                serves on 443 for each site name (a handshake with 127.0.0.1)
   --apt         print when apt last refreshed its package lists, as --push
                 would send it
   --livepatch   print the live patch state --push would send (nothing where
@@ -2559,7 +2791,7 @@ case $1 in
 deployed) deployed; exit 0 ;; # any user, root too: it only touches a file
 # For heimdall-collect-soon.service (root), not for people:
 event-allowed) if event_allowed; then exit 0; else exit 1; fi ;;
---print | --push | --push-trips | --trips | --site-repos | --site-branches | --sites | --php | --node | --apt | --livepatch | --ssh | --release | --origins | --nginx | --deploy-watches | --logins) ;;
+--print | --push | --push-trips | --trips | --site-repos | --site-branches | --sites | --php | --node | --crypto | --apt | --livepatch | --ssh | --release | --origins | --nginx | --deploy-watches | --logins) ;;
 *) usage ;;
 esac
 
@@ -2593,6 +2825,7 @@ case $1 in
 --site-branches) sites_json | site_branches; echo ;;
 --php) php_state; echo ;;
 --node) sites_json | node_state; echo ;;
+--crypto) sites_json | crypto_state; echo ;;
 --sites) sites_state; echo ;;
 --apt) apt_state; echo ;;
 --livepatch) livepatch_state; echo ;;

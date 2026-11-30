@@ -15,6 +15,7 @@ import (
 
 	"github.com/realmwatch/heimdall/internal/clientonly"
 	"github.com/realmwatch/heimdall/internal/composer"
+	"github.com/realmwatch/heimdall/internal/cryptoinv"
 	"github.com/realmwatch/heimdall/internal/feeds/eol"
 	"github.com/realmwatch/heimdall/internal/findings"
 	"github.com/realmwatch/heimdall/internal/kernel"
@@ -77,6 +78,10 @@ type Host struct {
 	// (stale apt sources, obsolete packages, old-release builds) and what
 	// still loads it; nil when there's nothing (see internal/leftovers).
 	ReleaseLeftovers *leftovers.Finding `json:"release_leftovers,omitempty"`
+	// Crypto is the host's cryptographic inventory (SSH and served TLS)
+	// through internal/cryptoinv's catalog; nil before its collector
+	// reports it (0.5.52). Weak items there are a medium finding.
+	Crypto *cryptoinv.Inventory `json:"crypto,omitempty"`
 	// ThirdParty are the installed packages from apt sources other than
 	// the distro's, by source (thirdparty.go): distro advisories don't
 	// judge them. Nil when there are none or the collector doesn't say.
@@ -329,6 +334,10 @@ func Build(ctx context.Context, st *store.Store, f Filter, now time.Time) (*Repo
 	if err != nil {
 		return nil, err
 	}
+	cryptos, err := st.HostCryptos(ctx)
+	if err != nil {
+		return nil, err
+	}
 	kept, err := st.KeptPackagesAll(ctx)
 	if err != nil {
 		return nil, err
@@ -497,6 +506,9 @@ func Build(ctx context.Context, st *store.Store, f Filter, now time.Time) (*Repo
 		}
 		if err := nodeRuntimes(&host, nodes[h.ID], lifecycle, cycles); err != nil {
 			return nil, err
+		}
+		if c, ok := cryptos[h.ID]; ok {
+			host.Crypto = cryptoinv.Analyze(c)
 		}
 		if p, ok := phps[h.ID]; ok && findings.PackageManager(inv) == "dpkg" {
 			phpUse(&host, p, inv.Packages)
@@ -710,6 +722,9 @@ func WriteText(w io.Writer, r *Report, limit int) {
 		if h.NewerKernel != "" {
 			fmt.Fprintf(w, "  Kernel: %s installed but %s still running: reboot to run it (%d findings clear)\n",
 				h.NewerKernel, h.Kernel, c.RebootPending)
+		}
+		if s := h.Crypto.Summary(); s != "" {
+			fmt.Fprintf(w, "  Crypto (%s): %s\n", h.Crypto.Severity, s)
 		}
 		if l := h.ReleaseLeftovers; l != nil {
 			fmt.Fprintf(w, "  Release leftovers (%s): %d apt source(s) naming an older release, %d obsolete package(s), %d still built for an older release, %d loaded by running processes\n",

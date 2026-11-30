@@ -696,6 +696,18 @@ Each push (collector 0.5.36 and later) also says what nginx's configuration turn
 
 On the hub, each nginx.org finding says whether the part it's about is on here ("HTTP/2 on", "HTTP/2 off"), and the host page's **nginx** card shows the settings, says when nginx needs a restart, and, with a [change-management tool](integrations.md) linked, offers **Propose restart** and **Propose turning off HTTP/2** (a stopgap for the HTTP/2 flaws until nginx is updated; it doesn't fix the others). "Off" means off as configured: update anyway, since a config change can turn it on.
 
+## Cryptographic inventory
+
+Each push (collector 0.5.52 and later) also says which algorithms the server's SSH and TLS use, by exact name, for the hub's [crypto inventory](crypto.md). Only names, sizes and dates are sent: never a key, fingerprint, certificate or username.
+
+- **SSH host keys:** the type and size of each readable `/etc/ssh/ssh_host_*_key.pub`, from `ssh-keygen -lf` (or the key's prefix without it).
+- **sshd's algorithms:** `KexAlgorithms`, `Ciphers`, `MACs`, `HostKeyAlgorithms` and `PubkeyAcceptedAlgorithms`, from `sshd -G` (every effective list, in sshd's order of preference). Older sshd without `-G` (Ubuntu 22.04) gives only the lines `sshd_config` and its includes set themselves, outside `Match` blocks; the rest are OpenSSH's defaults, and the hub says so.
+- **Login key types:** how many public-key logins used each key type (RSA, ED25519, ...) today and yesterday, from the [login watch](failed-logins.md), which reads sshd's log as root. The collector can't read anyone's `authorized_keys` (home directories are private), so the keys people actually log in with stand in for them. Without the login watch, nothing is sent.
+- **What nginx serves:** for up to 25 of the sites' server names, a TLS handshake with `127.0.0.1:443` naming it (SNI), through `openssl s_client` with a 5-second timeout: the protocol, cipher, key-exchange group (`X25519MLKEM768` is post-quantum), and the certificate's key type and size, signature algorithm and expiry. It runs only when `openssl` and `timeout` are installed and something listens on 443, so it sees what nginx really serves, even where the certificate files are root-only.
+- **nginx's settings:** every value of `ssl_protocols`, `ssl_ecdh_curve` and `ssl_ciphers` in nginx's config and the files it includes.
+
+`heimdall-collect --crypto` prints it, for example `v1 hostkey=ED25519:256 hostkey=RSA:3072 sshsrc=g kex=mlkem768x25519-sha256,sntrup761x25519-sha512,curve25519-sha256 ... loginkeys=ED25519:14 nginxtls=protocols:TLSv1.2,TLSv1.3;curves:;ciphers: tls=example.com|TLSv1.3|TLS_AES_256_GCM_SHA384|X25519|ECDSA:256|ecdsa-with-SHA384|1803729600`, with `-` for anything unknown. It's sent as `X-Heimdall-Crypto`, a header like the others, at most 6000 characters.
+
 ## Exit codes & messages
 
 | Exit | Meaning |
