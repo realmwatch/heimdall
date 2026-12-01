@@ -157,15 +157,16 @@ type hostBody struct {
 	DisabledSites  []disabledSite
 	ShowArchived   bool
 	HiddenArchived int
-	CleanupURL     string // drafts cleaning up release-upgrade leftovers (changelink.go)
-	NginxHTTP2Off  string // drafts turning off nginx's HTTP/2 (changelink.go)
-	NginxRestart   string // drafts restarting nginx onto its updated binary
-	NginxSwitch    string // drafts moving nginx from the removed ondrej/nginx PPA to nginx.org
-	NginxUpdate    string // drafts upgrading nginx to the version that fixes its findings
-	PHPMove        string // drafts moving PHP from the deprecated ondrej/php PPA to packages.sury.org
-	PHPPPAFindings int    // open findings from PHP's own advisories, which wait on that move
-	CollectorKnown bool   // this hub is a release build, so the comparison means something
-	ShowAll        bool   // show every finding instead of the first findingsCap
+	CleanupURL     string                    // drafts cleaning up release-upgrade leftovers (changelink.go)
+	NginxHTTP2Off  string                    // drafts turning off nginx's HTTP/2 (changelink.go)
+	CryptoLinks    map[string]cryptoHostLink // crypto fix proposals, by issue key (cryptofix.go)
+	NginxRestart   string                    // drafts restarting nginx onto its updated binary
+	NginxSwitch    string                    // drafts moving nginx from the removed ondrej/nginx PPA to nginx.org
+	NginxUpdate    string                    // drafts upgrading nginx to the version that fixes its findings
+	PHPMove        string                    // drafts moving PHP from the deprecated ondrej/php PPA to packages.sury.org
+	PHPPPAFindings int                       // open findings from PHP's own advisories, which wait on that move
+	CollectorKnown bool                      // this hub is a release build, so the comparison means something
+	ShowAll        bool                      // show every finding instead of the first findingsCap
 	Packages       []store.InventoryPackage
 	Commands       []command
 	Anomalies      []store.AnomalyRow
@@ -351,6 +352,7 @@ func (s *server) hostPage(w http.ResponseWriter, r *http.Request, v *auth.Viewer
 	body.OSView.RebootURL = body.RebootURL
 	body.CleanupURL = s.cfg.ChangeLink.releaseCleanupLink(host.OrgSlug, host.Name, body.Report.ReleaseLeftovers)
 	body.NginxHTTP2Off = s.cfg.ChangeLink.nginxHTTP2OffLink(host.OrgSlug, host.Name, body.Report)
+	body.CryptoLinks = s.cfg.ChangeLink.cryptoHostLinks(host.OrgSlug, host.Name, body.Report.Crypto, body.CanOperate)
 	body.NginxRestart = s.cfg.ChangeLink.nginxRestartLink(host.OrgSlug, host.Name, body.Report)
 	body.NginxSwitch = s.cfg.ChangeLink.nginxSourceSwitchLink(host.OrgSlug, host.Name, body.Report)
 	body.NginxUpdate = s.cfg.ChangeLink.nginxUpdateLink(host.OrgSlug, host.Name, body.Report)

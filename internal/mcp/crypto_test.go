@@ -33,7 +33,8 @@ func TestHostToolCrypto(t *testing.T) {
 		`{"area":"ssh-hostkey","family":"rsa","name":"RSA-2048","note":"112-bit security: NIST deprecates it after 2030","quantum_vulnerable":true,"status":"legacy","where":"sshd"}`,
 		`{"area":"ssh-kex","family":"lattice-cyclotomic","hybrid":true,"name":"mlkem768x25519-sha256",`,
 		`"weak":[{"area":"ssh-kex","family":"dh","name":"diffie-hellman-group1-sha1"`,
-		`"issues":[{"detail":"diffie-hellman-group1-sha1","fix":["KexAlgorithms -diffie-hellman-group1-sha1"],"key":"ssh-weak","verdict":"accepted"}`,
+		`"issues":[{"action":"ssh.crypto_defaults","detail":"diffie-hellman-group1-sha1","fix":["KexAlgorithms -diffie-hellman-group1-sha1"],"key":"ssh-weak","kind":"ssh_weak_algs","verdict":"accepted"}`,
+		`{"detail":"SSH host key","key":"rsa-2048","kind":"rsa_2048","verdict":"plan"}`,
 	} {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("crypto lacks %s\n%s", want, b)

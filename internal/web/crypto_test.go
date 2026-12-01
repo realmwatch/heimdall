@@ -101,7 +101,7 @@ func TestHostPageCryptoCard(t *testing.T) {
 		`<span class="verdict v-leftover">Leftover file</span><h3>Old SSH host key files nothing uses</h3>`,
 		`DSA-1024 (/etc/ssh/ssh_host_dsa_key): not loaded by sshd`,
 		`<pre id="hfix-ssh-leftover">sudo rm /etc/ssh/ssh_host_dsa_key /etc/ssh/ssh_host_dsa_key.pub</pre>`,
-		`<span class="verdict v-refused">Configured but refused</span><h3>nginx still lists old TLS protocols and ciphers</h3>`,
+		`<span class="verdict v-refused">Configured but refused</span><h3>nginx still allows old TLS protocols or ciphers</h3>`,
 		`TLS 1.0 refused; TLS 1.1 refused; 3DES refused; RSA key exchange refused`,
 		`<span class="pill muted" title="sshd doesn't load this file">leftover file</span>`,
 		`(OpenSSH 9.6p1's defaults: sshd -G needs root)`,

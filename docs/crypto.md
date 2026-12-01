@@ -44,7 +44,7 @@ The top of the Crypto page, and of a host's Cryptography card, is a short list o
 
 | Issue | Typically |
 |---|---|
-| nginx still lists old TLS protocols and ciphers | An old compatibility `ssl_ciphers`/`ssl_protocols` profile; the fix is Mozilla's "intermediate" one |
+| nginx still allows old TLS protocols or ciphers | An old compatibility `ssl_ciphers`/`ssl_protocols` profile, or no `ssl_protocols` at all on nginx before 1.23.4, whose default includes TLS 1.0 and 1.1; the fix is Mozilla's "intermediate" one |
 | A site negotiates weak TLS | A real handshake used a weak protocol, cipher, key or signature |
 | sshd offers weak algorithms | `ssh-rsa`, SHA-1 key exchange, CBC ciphers; the fix is `sshd_config` lines removing exactly those |
 | Old SSH host key files nothing uses | A leftover DSA key file |
@@ -66,6 +66,22 @@ Each issue's **verdict** comes from what the server really does, worst first:
 | **Plan for it** | Fine today; plan the change (RSA-2048, post-quantum) |
 
 Only weak algorithms that are really in use raise the host's medium finding: a leftover file or a refused setting doesn't.
+
+### Proposing a fix
+
+With a [change-management tool](integrations.md) linked (`[change_link] action_url`), operators get a button that drafts the fix in the tool, which runs it, checks it and rolls it back if the check fails:
+
+| Issue | Action and `{params}` | What the tool does | Several hosts at once |
+|---|---|---|---|
+| nginx still allows old TLS protocols or ciphers | `nginx.tls_profile`, `profile=intermediate` | Rewrites the old `ssl_protocols`/`ssl_ciphers` wherever they're set (adding `ssl_protocols` where nginx uses its old default) to Mozilla's intermediate profile, reloads, and checks that TLS 1.0, 1.1 and 3DES are refused. Very old clients lose access. | Yes |
+| Old SSH host key files nothing uses (DSA) | `ssh.hostkey_remove`, `type=dsa` | Checks sshd doesn't load the DSA key, then moves its files to a backup folder | Yes |
+| sshd offers weak algorithms (set in `sshd_config`) | `ssh.crypto_defaults`, none | Drops the `sshd_config` lines that turn on algorithms outside OpenSSH's defaults, checks the config and reloads sshd | No: one host at a time |
+
+A host gets the button only when the action would change something there: `ssh.crypto_defaults` only when `sshd_config` itself sets a weak algorithm (OpenSSH's own defaults are nothing to drop), and `ssh.hostkey_remove` only for a leftover DSA key. When `sshd_config` turns `ssh-rsa` or `ssh-dss` back on, the issue warns that an old client (a deploy tool, a CI runner, an old SSH library) probably needs it: check before proposing. Heimdall can't see which signature algorithm clients use.
+
+The host page's card has one button per issue. On the Crypto page, each host in **Which hosts** has its own, and an action listed in `bulk_actions` also gets **Propose fix for N hosts**: one link per org, `{host}` empty and `{params}` `hosts=web-01,web-02` plus the action's own. Viewers, and hubs without `action_url`, see no buttons.
+
+Each issue has a stable `kind` in the MCP `host` tool's `crypto.issues`, so the tool can check after its next report that a fix cleared it: `tls_old_protocols`, `tls_weak_negotiated`, `ssh_weak_algs`, `ssh_dsa_hostkey`, `ssh_leftover_hostkey` (another weak key file, not DSA), `ssh_unknown`, `rsa_2048`, `tls_no_pq`, `ssh_no_pq` and `ssh_weak_login_keys`. An issue a button fixes also has its `action`, and a `warning` when there's something to check first.
 
 With the [Cloudflare integration](cloudflare.md), an issue about site names that Cloudflare proxies says so: visitors see Cloudflare's certificate and get post-quantum TLS at Cloudflare's edge, so what's left is the hop from Cloudflare to the server.
 
@@ -97,4 +113,4 @@ The MCP `host` tool returns the same inventory as `crypto`, each item with its a
 - **SSH lists without `sshd -G`** are worked out from `sshd_config` and OpenSSH's defaults for its version, which a distro's patches could change. `Match` blocks are skipped.
 - **The acceptance probes** test the first site name only, and only what this server's openssl can offer: a probe it can't run is "not tested".
 - **Login key types need the login watch,** and cover today and yesterday.
-- The fixes are snippets to copy; there are no fix buttons yet.
+- **RSA-2048 certificates and post-quantum TLS** have no fix button: reissuing certificates is per site, and post-quantum TLS needs a newer OpenSSL, which comes with an OS upgrade.

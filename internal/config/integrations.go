@@ -44,10 +44,11 @@ type ChangeLink struct {
 	BulkActions []string `toml:"bulk_actions"`
 }
 
-// BulkActionNames are the actions a patch plan can propose for several
-// hosts at once, in the plan's column order.
+// BulkActionNames are the actions Heimdall can propose for several hosts
+// at once: a patch plan's, in its column order, then /crypto's.
 var BulkActionNames = []string{"updates.install", "system.reboot", "kernel.remove", "collector.upgrade",
-	"php.source.sury_org", "nginx.source.nginx_org", "service.restart", "nodejs.default_upgrade"}
+	"php.source.sury_org", "nginx.source.nginx_org", "service.restart", "nodejs.default_upgrade",
+	"nginx.tls_profile", "ssh.hostkey_remove"}
 
 // DefaultBulkActions are BulkActions when they aren't set: what the tool
 // took for several hosts when the setting was added.
