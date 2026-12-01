@@ -66,6 +66,8 @@ type cryptoIssueHost struct {
 	Org, Name, URL string
 	Verdict        cryptoinv.Verdict
 	Detail         string
+	Warning        string // what to check before proposing the fix
+	FixURL         string // proposes the fix on this host
 }
 
 // cryptoTally is how many hosts an issue has a verdict on.
@@ -82,8 +84,16 @@ type cryptoIssueCard struct {
 	Hosts   []cryptoIssueHost
 	Fix     string // the hosts' own fix lines, or the issue's
 	Note    string // what Cloudflare changes about it
-	names   []string
-	fix     []string
+	// FixLabel and FixTitle are the change action's button text and what
+	// it does; FixLinks propose it for every host that has one, by org
+	// (only for an action bulk_actions lists).
+	FixLabel, FixTitle string
+	FixLinks           []orgLink
+	FixHosts           int // hosts with a FixURL
+	action             string
+	byOrg              map[string][]string
+	names              []string
+	fix                []string
 }
 
 // cryptoPQ is one part of post-quantum readiness.
@@ -182,6 +192,15 @@ func (s *server) cryptoPage(w http.ResponseWriter, r *http.Request, v *auth.View
 		return
 	}
 
+	orgIDs := map[string]int64{}
+	for _, o := range orgs {
+		orgIDs[o.Slug] = o.ID
+	}
+	canPropose := func(org string) bool {
+		id, ok := orgIDs[org]
+		return ok && v.Scope.CanOperate(id) && s.cfg.ChangeLink.ActionURL != ""
+	}
+
 	rows := map[string]*cryptoAlgRow{}
 	cards := map[string]*cryptoIssueCard{}
 	var sshPQ, sshNo, sshUnknown, tlsHosts, tlsNo int
@@ -218,9 +237,22 @@ func (s *server) cryptoPage(w http.ResponseWriter, r *http.Request, v *auth.View
 			if is.Verdict.Rank() < c.Verdict.Rank() {
 				c.Verdict = is.Verdict
 			}
-			ih := cryptoIssueHost{Name: h.Name, URL: hostLink, Verdict: is.Verdict, Detail: is.Detail}
+			ih := cryptoIssueHost{Name: h.Name, URL: hostLink, Verdict: is.Verdict, Detail: is.Detail, Warning: is.Warning}
 			if body.ShowOrgs {
 				ih.Org = h.Org
+			}
+			if canPropose(h.Org) {
+				ih.FixURL = s.cfg.ChangeLink.cryptoFixLink(h.Org, h.Name, is)
+			}
+			if ih.FixURL != "" {
+				c.FixHosts++
+				if c.action == "" {
+					c.action = is.Action
+					c.byOrg = map[string][]string{}
+				}
+				if is.Action == c.action {
+					c.byOrg[h.Org] = append(c.byOrg[h.Org], h.Name)
+				}
 			}
 			c.Hosts = append(c.Hosts, ih)
 			for _, n := range is.Names {
@@ -332,6 +364,10 @@ func (s *server) cryptoPage(w http.ResponseWriter, r *http.Request, v *auth.View
 			c.Fix = strings.Join(c.fix, "\n")
 		}
 		c.Note = cloudflareNote(c.Key, c.names, proxied)
+		if f, ok := cryptoFixes[c.action]; ok {
+			c.FixLabel, c.FixTitle = f.Label, f.Title
+			c.FixLinks = s.cfg.ChangeLink.cryptoFixBulkLinks(c.action, c.byOrg)
+		}
 		body.Issues = append(body.Issues, *c)
 	}
 	slices.SortFunc(body.Issues, func(a, b cryptoIssueCard) int {

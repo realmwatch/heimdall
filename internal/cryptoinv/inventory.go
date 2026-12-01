@@ -5,6 +5,7 @@ package cryptoinv
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -54,6 +55,9 @@ type Item struct {
 	Refused bool `json:"refused,omitempty"`
 	// Inferred: from OpenSSH's defaults for its version, not sshd -G.
 	Inferred bool `json:"inferred,omitempty"`
+	// explicit: an sshd setting sshd_config sets itself, not one of
+	// OpenSSH's defaults for its version.
+	explicit bool
 }
 
 // InUse reports whether the item is really used or offered: not a
@@ -110,6 +114,12 @@ type Inventory struct {
 	// HostKeysGuessed: which host keys sshd loads assumes sshd_config
 	// names none (a collector before 0.5.53 didn't say).
 	HostKeysGuessed bool `json:"host_keys_guessed,omitempty"`
+	// NginxVersion is the nginx package's upstream version ("1.18.0"),
+	// "" without nginx or unknown. NginxDefaultProtocols: nginx's config
+	// sets no ssl_protocols, so it uses its built-in default, which
+	// before 1.23.4 includes TLS 1.0 and 1.1.
+	NginxVersion          string `json:"nginx_version,omitempty"`
+	NginxDefaultProtocols bool   `json:"nginx_default_protocols,omitempty"`
 	// OpenSSL is the server's openssl version; TLSAccept, by
 	// store.TLSAccepts, whether nginx accepted a handshake offering only
 	// that (absent: not tested).
@@ -143,11 +153,27 @@ func (inv *Inventory) SSHState() string {
 	return "no-pq"
 }
 
+// Packages are the versions of a host's packages that analysis reads,
+// as the package manager reports them ("" not installed or unknown).
+type Packages struct {
+	SSH   string // openssh-server's, for OpenSSH's defaults when the collector didn't report OpenSSH's version
+	Nginx string // nginx's, for its default ssl_protocols
+}
+
 // Analyze runs a host's reported state through the catalog. sshPackage
-// is its openssh-server package version, for OpenSSH's defaults when
-// the collector didn't report OpenSSH's version ("" unknown).
+// is its openssh-server package version ("" unknown).
 func Analyze(c store.HostCrypto, sshPackage string) *Inventory {
+	return AnalyzeHost(c, Packages{SSH: sshPackage})
+}
+
+// AnalyzeHost runs a host's reported state through the catalog, with
+// its package versions.
+func AnalyzeHost(c store.HostCrypto, pkgs Packages) *Inventory {
+	sshPackage := pkgs.SSH
 	inv := &Inventory{Items: []Item{}, Weak: []Item{}, Issues: []Issue{}, OpenSSL: c.OpenSSL, TLSAccept: c.TLSAccept}
+	inv.NginxVersion = upstreamVersion(pkgs.Nginx)
+	inv.NginxDefaultProtocols = len(c.NginxProtocols) == 0 && inv.NginxVersion != "" &&
+		(len(c.TLS) > 0 || len(c.NginxCiphers) > 0 || len(c.NginxCurves) > 0)
 	add := func(it Item) *Item {
 		it.Algorithm = Lookup(it.Name)
 		inv.Items = append(inv.Items, it)
@@ -180,6 +206,7 @@ func Analyze(c store.HostCrypto, sshPackage string) *Inventory {
 	if inv.SSHFromFiles {
 		defs = sshDefaults(inv.SSHVersion)
 	}
+	versionDefs := sshDefaults(inv.SSHVersion)
 	for _, list := range store.SSHLists {
 		names, known := c.SSH[list], c.SSHSource == "g" && len(c.SSH) > 0
 		if inv.SSHFromFiles {
@@ -197,7 +224,11 @@ func Analyze(c store.HostCrypto, sshPackage string) *Inventory {
 			if name == "" || strings.HasPrefix(name, "-") || ignoredSSH(name) {
 				continue
 			}
-			it := add(Item{Area: sshAreas[list], Where: "sshd", Algorithm: Algorithm{Name: name}, Inferred: fromDefaults && !slices.Contains(c.SSH[list], name)})
+			explicit := slices.ContainsFunc(c.SSH[list], func(s string) bool { return strings.TrimLeft(s, "+^") == name })
+			if !inv.SSHFromFiles {
+				explicit = versionDefs == nil || !slices.Contains(versionDefs[list], name)
+			}
+			it := add(Item{Area: sshAreas[list], Where: "sshd", Algorithm: Algorithm{Name: name}, Inferred: fromDefaults && !slices.Contains(c.SSH[list], name), explicit: explicit})
 			if list == "kex" && it.PostQuantum && inv.SSHPQ == "" {
 				inv.SSHPQ = it.Name
 			}
@@ -323,4 +354,41 @@ func (inv *Inventory) Summary() string {
 		parts = append(parts[:6], fmt.Sprintf("%d more", len(parts)-6))
 	}
 	return "Weak cryptography in use: " + strings.Join(parts, "; ")
+}
+
+// upstreamVersion is a package version's upstream part: "1.18.0" from
+// "1.18.0-6ubuntu14.4", "1.26.2" from "1.26.2-1~jammy" or "1:1.24.0-2";
+// "" when it doesn't start with a number.
+func upstreamVersion(v string) string {
+	if _, after, ok := strings.Cut(v, ":"); ok {
+		v = after
+	}
+	end := strings.IndexFunc(v, func(r rune) bool { return (r < '0' || r > '9') && r != '.' })
+	if end >= 0 {
+		v = v[:end]
+	}
+	v = strings.Trim(v, ".")
+	if v == "" || !strings.Contains(v, ".") {
+		return ""
+	}
+	return v
+}
+
+// versionBefore reports whether dotted version v is older than want
+// (both like "1.23.4").
+func versionBefore(v, want string) bool {
+	a, b := strings.Split(v, "."), strings.Split(want, ".")
+	for i := range max(len(a), len(b)) {
+		x, y := 0, 0
+		if i < len(a) {
+			x, _ = strconv.Atoi(a[i])
+		}
+		if i < len(b) {
+			y, _ = strconv.Atoi(b[i])
+		}
+		if x != y {
+			return x < y
+		}
+	}
+	return false
 }

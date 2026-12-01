@@ -1503,6 +1503,9 @@ details.cmd-alt[open] > summary { margin-bottom: 8px; }
 .crypto-issue details > summary, .crypto-details > summary { font-weight: 500; font-size: 13px; margin: 6px 0; color: var(--link); }
 .crypto-fix .codebox pre { font-size: 12px; }
 .crypto-fix .codebox + p { margin-top: 6px; }
+.crypto-propose { margin: 8px 0 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.crypto-warn { display: inline-block; margin-top: 4px; padding: 4px 8px; border-radius: 6px; background: var(--med-bg); color: var(--med-fg); }
+.crypto-hosts .crypto-fix-host { white-space: nowrap; }
 .crypto-pq-strip { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .crypto-pq-strip li { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; }
 .crypto-pq-strip .pq-mark { flex: none; width: 10px; height: 10px; margin-top: 5px; border-radius: 50%; background: var(--unk-fg); }

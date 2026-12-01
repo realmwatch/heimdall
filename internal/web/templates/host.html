@@ -120,7 +120,7 @@
   <div class="scroll"><table class="small"><thead><tr><th>Source</th><th>Checked</th><th>Not checked</th></tr></thead><tbody>{{range .}}<tr><td><code>{{.Origin}}</code></td><td>{{with .Checked}}{{join . ", "}}{{else}}<span class="muted">—</span>{{end}}</td><td>{{with .Unchecked}}{{join . ", "}}{{else}}<span class="muted">—</span>{{end}}</td></tr>{{end}}</tbody></table></div>
   </details>
 </section>{{end}}
-{{with .Report.Crypto}}{{template "cryptocard" .}}{{end}}
+{{with .Report.Crypto}}{{template "cryptocard" (dict "C" . "Links" $.Body.CryptoLinks)}}{{end}}
 {{template "aitriage" .AI}}
 
 {{if .News}}

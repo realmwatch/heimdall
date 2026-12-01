@@ -314,19 +314,22 @@ its pending updates are likely incomplete (report.AptStaleAfter). */}}
   <p class="small">{{.Why}}</p>
   {{with .Note}}<p class="small crypto-note">{{.}}</p>{{end}}
   <details class="crypto-hosts"><summary>Which hosts</summary>
-    <div class="scroll"><table class="small"><tbody>{{range .Hosts}}<tr><td><a href="{{.URL}}">{{.Name}}</a>{{if ne .Org ""}} <span class="muted">{{.Org}}</span>{{end}}</td><td>{{template "cryptoverdict" .Verdict}}</td><td>{{.Detail}}</td></tr>{{end}}</tbody></table></div>
+    <div class="scroll"><table class="small"><tbody>{{range .Hosts}}<tr><td><a href="{{.URL}}">{{.Name}}</a>{{if ne .Org ""}} <span class="muted">{{.Org}}</span>{{end}}</td><td>{{template "cryptoverdict" .Verdict}}</td><td>{{.Detail}}{{with .Warning}}<br><span class="crypto-warn">{{.}}</span>{{end}}</td><td>{{with .FixURL}}<a class="button secondary change-btn crypto-fix-host" href="{{.}}" target="_blank" rel="noopener noreferrer" title="{{$.FixTitle}}">{{$.FixLabel}}</a>{{end}}</td></tr>{{end}}</tbody></table></div>
   </details>
   {{with .Fix}}{{template "cryptofix" (dict "ID" (print "fix-" $.Key) "Fix" . "Note" $.FixNote)}}{{end}}
+  {{if .FixLinks}}<p class="crypto-propose">{{range .FixLinks}}<a class="button change-btn crypto-fix-bulk" href="{{.URL}}" target="_blank" rel="noopener noreferrer" title="{{$.FixTitle}}">Propose fix for {{.Hosts}} host{{if ne .Hosts 1}}s{{end}}{{if gt (len $.FixLinks) 1}} in {{.Org}}{{end}}</a> {{end}}</p>{{else if .FixHosts}}<p class="small muted crypto-propose">{{.FixLabel}}: one host at a time, from <b>Which hosts</b>.</p>{{end}}
 </article>{{end}}
 
 {{/* cryptocard: a host's cryptographic inventory (report.Host.Crypto). */}}
-{{define "cryptocard"}}<section class="card crypto" id="crypto" aria-labelledby="crypto-h">
+{{define "cryptocard"}}{{$links := .Links}}{{with .C}}<section class="card crypto" id="crypto" aria-labelledby="crypto-h">
   <div class="section-head"><h2 id="crypto-h">Cryptography{{with .Severity}} <span class="sev sev-{{sev .}}">{{.}}</span>{{end}}</h2><a class="small" href="/crypto">Fleet view</a></div>
   {{range .Issues}}{{$d := .Def}}<div class="crypto-issue v-{{.Verdict}}" id="crypto-{{.Key}}">
     <div class="crypto-issue-head">{{template "cryptoverdict" .Verdict}}<h3>{{$d.Title}}</h3></div>
     <p class="small">{{.Detail}}</p>
     <p class="small muted">{{$d.Why}}</p>
+    {{with .Warning}}<p class="small crypto-warn">{{.}}</p>{{end}}
     {{with .FixText}}{{template "cryptofix" (dict "ID" (print "hfix-" $d.Key) "Fix" . "Note" $d.FixNote)}}{{end}}
+    {{$l := index $links .Key}}{{with $l.URL}}<p class="crypto-propose"><a class="button change-btn crypto-fix-host" href="{{.}}" target="_blank" rel="noopener noreferrer" title="{{$l.Title}}">{{$l.Label}}</a></p>{{end}}
   </div>{{else}}<p class="small"><span class="pill ok">Nothing to fix</span> Nothing weak is used, and nothing is unknown.</p>{{end}}
   <details class="crypto-details"><summary>What it uses</summary>
   <h3>SSH</h3>
@@ -343,4 +346,4 @@ its pending updates are likely incomplete (report.AptStaleAfter). */}}
   {{with .Nginx}}<p class="small">nginx's settings: {{range .}}{{template "cryptoalg" .Algorithm}}{{if .Refused}} <span class="muted small">(OpenSSL refuses it)</span>{{end}} {{end}}</p>{{end}}
   {{if or .OpenSSL .AcceptText}}<p class="small muted">{{with .OpenSSL}}OpenSSL {{.}}. {{end}}{{with .AcceptText}}Probes: {{.}}.{{end}}</p>{{end}}
   </details>
-</section>{{end}}
+</section>{{end}}{{end}}

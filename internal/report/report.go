@@ -508,13 +508,16 @@ func Build(ctx context.Context, st *store.Store, f Filter, now time.Time) (*Repo
 			return nil, err
 		}
 		if c, ok := cryptos[h.ID]; ok {
-			ssh := ""
+			ssh, nginx := "", ""
 			for _, p := range inv.Packages {
-				if p.Name == "openssh-server" {
+				switch {
+				case p.Name == "openssh-server":
 					ssh = p.Version
+				case p.Name == "nginx" || nginx == "" && slices.Contains([]string{"nginx-core", "nginx-full", "nginx-light", "nginx-extras", "nginx-common"}, p.Name):
+					nginx = p.Version
 				}
 			}
-			host.Crypto = cryptoinv.Analyze(c, ssh)
+			host.Crypto = cryptoinv.AnalyzeHost(c, cryptoinv.Packages{SSH: ssh, Nginx: nginx})
 		}
 		if p, ok := phps[h.ID]; ok && findings.PackageManager(inv) == "dpkg" {
 			phpUse(&host, p, inv.Packages)
