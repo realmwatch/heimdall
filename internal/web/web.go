@@ -252,6 +252,9 @@ func New(cfg Config, st *store.Store, a Authenticator, search SearchFunc, log *s
 	mux.HandleFunc("GET /drift", s.requireAuth(s.withScope(s.driftPage)))
 	mux.HandleFunc("GET /crypto", s.requireAuth(s.withScope(s.cryptoPage))) // crypto inventory (crypto.go)
 	mux.HandleFunc("GET /plans", s.requireAuth(s.plansPage))
+	mux.HandleFunc("GET /proposals", s.requireAuth(s.proposalsPage)) // proposal states from a change-management tool (proposals.go)
+	mux.HandleFunc("POST /proposals/tokens", s.requireAuth(s.changeTokenCreate))
+	mux.HandleFunc("POST /proposals/tokens/revoke", s.requireAuth(s.changeTokenRevoke))
 	mux.HandleFunc("POST /plans", s.requireAuth(s.planCreate))
 	mux.HandleFunc("GET /plans/{id}", s.requireAuth(s.planPage))
 	mux.HandleFunc("POST /plans/{id}/{action}", s.requireAuth(s.planAction))
@@ -645,11 +648,15 @@ func (s *server) renderPage(w http.ResponseWriter, r *http.Request, status int, 
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
+	out := buf.String()
+	if p.Viewer != nil {
+		out = s.annotateProposals(r, p.Viewer, out) // proposal states on change links (proposals.go)
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	if r.Method != http.MethodHead {
-		w.Write([]byte(buf.String()))
+		w.Write([]byte(out))
 	}
 }
 
@@ -681,6 +688,7 @@ func parsePages() (map[string]*template.Template, error) {
 	names = append(names, "ampkey")                              // your own Amp key (ampkeys.go)
 	names = append(names, "security", "stepup", "stepup_resume") // step-up codes (stepup.go)
 	names = append(names, "offline")                             // the app's offline page (pwa.go)
+	names = append(names, "proposals")                           // proposal states (proposals.go)
 	names = append(names, "alerts", "defense", "more")           // the phone layout's tabs (phone.go)
 	names = append(names, "notifications")                       // push notifications (notifications.go)
 	names = append(names, "updates")                             // Admin > Updates (upgrades.go)

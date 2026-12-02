@@ -123,7 +123,8 @@ The Desktop extension and Claude Code run on your own machine, so they reach the
 |---|---|
 | `search` | Fleet search: `openssl < 3.0.13`, `php = 8.1`, `laravel < 11`, `php-fpm = 8.2`, `composer:vendor/pkg < x`, `CVE-…`, `site:…`, `host:…` |
 | `patch_priorities` | Open findings across visible hosts: known-exploited first, then fixable, severity, EPSS |
-| `host` | One host: OS and lifecycle, runtimes, findings (each with its `id`), sites, containers, and its machine ID hash. Pass `machine` (the hash) instead of `host` to find a host by machine; see [integrations](integrations.md#reading-findings) |
+| `patch_candidates` | What each visible host needs to stay patched (updates, reboot, old kernels, collector), each routine or urgent with why and since when, whether a proposal is already under way, its environment's rollout ring and plan batch, and what blocks it. For a change-management tool's automatic patching; see [integrations](integrations.md#automatic-patch-proposals) |
+| `host` | One host: OS and lifecycle, runtimes, findings (each with its `id`), sites, containers, its change proposals and their states (`proposals`, `proposal_in_flight`), and its machine ID hash. Pass `machine` (the hash) instead of `host` to find a host by machine; see [integrations](integrations.md#reading-findings) |
 | `finding` | Findings by id, open or resolved: status, last seen, resolved at, package and versions. Checks that a fix took effect; see [integrations](integrations.md#reading-findings) |
 | `sites` | Laravel/PHP apps: versions, lifecycle, `require.php` mismatches, findings |
 | `anomalies` | Open tripwire alerts, plus `ingest_down` when an org's hosts went quiet at once (public ingest looks down) |
@@ -133,6 +134,8 @@ The Desktop extension and Claude Code run on your own machine, so they reach the
 | `threat_networks` | The threat list rolled up per /24, /48 and ASN, with the same filters plus `kind` and `min_addresses` |
 
 The same threat list is also a REST API on this listener (`GET /api/v1/threats`), for firewalls and other services. It takes **threat-list tokens** only (`hmd_threats_…`, created with *For: Threat list* on the AI assistants page, or `--purpose threats` in the CLI). An MCP token gets `403` there, and a threat-list token gets `403` on `/mcp`. See [Threat list](threats.md#tokens).
+
+Proposal status (`POST /api/v1/changes`) is on this listener too, with per-org **change-status tokens** (`hmd_changes_…`) from the Proposals page: see [Proposal status](integrations.md#proposal-status).
 
 ## Tokens from the CLI
 
