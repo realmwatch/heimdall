@@ -41,3 +41,18 @@ func TestHostToolCrypto(t *testing.T) {
 		}
 	}
 }
+
+// The host tool says what the host's collector leaves the hub blind to.
+func TestHostToolCollector(t *testing.T) {
+	e := newEnv(t)
+	_, h := storetest.SeedKernelCases(t, e.st, "acme", time.Now())
+	res := e.tool("host", map[string]any{"host": h.Name})
+	b, _ := json.Marshal(res["data"].(map[string]any)["host"].(map[string]any)["collector"])
+	for _, want := range []string{`"version":"0.4.13"`, `"behind":true`,
+		`"key":"tls-probes","name":"TLS acceptance tests and SSH host key files","since":"v0.5.53"}`,
+		`"key":"php-use","name":"Unused PHP","since":"v0.4.48"}]`} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("collector lacks %s\n%s", want, b)
+		}
+	}
+}

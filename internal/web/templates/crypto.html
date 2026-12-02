@@ -15,6 +15,7 @@
 </div>
 <p class="lede">What your servers' SSH and TLS really use, what to change first, and every algorithm by name for when an advisory names one. <a href="https://github.com/realmwatch/heimdall/blob/main/docs/crypto.md">How it works</a></p>
 
+{{template "collectorgap" .CollectorGap}}
 {{if not .Reported}}<p class="empty">No host has reported its cryptography yet: it needs collector 0.5.52 or later.{{if .Hosts}} {{.Hosts}} host{{if ne .Hosts 1}}s{{end}} to update.{{end}}</p>{{else}}
 <p class="small muted crypto-scope">{{.Reported}} of {{.Hosts}} host{{if ne .Hosts 1}}s{{end}} reporting{{if lt .Reported .Hosts}}; the rest need collector 0.5.52 or later{{end}}.</p>
 

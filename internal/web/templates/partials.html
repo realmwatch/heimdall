@@ -314,7 +314,7 @@ its pending updates are likely incomplete (report.AptStaleAfter). */}}
   <p class="small">{{.Why}}</p>
   {{with .Note}}<p class="small crypto-note">{{.}}</p>{{end}}
   <details class="crypto-hosts"><summary>Which hosts</summary>
-    <div class="scroll"><table class="small"><tbody>{{range .Hosts}}<tr><td><a href="{{.URL}}">{{.Name}}</a>{{if ne .Org ""}} <span class="muted">{{.Org}}</span>{{end}}</td><td>{{template "cryptoverdict" .Verdict}}</td><td>{{.Detail}}{{with .Warning}}<br><span class="crypto-warn">{{.}}</span>{{end}}</td><td>{{with .FixURL}}<a class="button secondary change-btn crypto-fix-host" href="{{.}}" target="_blank" rel="noopener noreferrer" title="{{$.FixTitle}}">{{$.FixLabel}}</a>{{end}}</td></tr>{{end}}</tbody></table></div>
+    <div class="scroll"><table class="small"><tbody>{{range .Hosts}}<tr><td><a href="{{.URL}}">{{.Name}}</a>{{if ne .Org ""}} <span class="muted">{{.Org}}</span>{{end}}</td><td>{{template "cryptoverdict" .Verdict}}</td><td>{{.Detail}}{{if .NeedsCollector}} <a class="pill warn needs-collector" href="{{.NeedsURL}}" title="Its collector is too old to test this: upgrade it to settle the verdict">collector {{.NeedsCollector}} needed</a>{{end}}{{with .Warning}}<br><span class="crypto-warn">{{.}}</span>{{end}}</td><td>{{with .FixURL}}<a class="button secondary change-btn crypto-fix-host" href="{{.}}" target="_blank" rel="noopener noreferrer" title="{{$.FixTitle}}">{{$.FixLabel}}</a>{{end}}</td></tr>{{end}}</tbody></table></div>
   </details>
   {{with .Fix}}{{template "cryptofix" (dict "ID" (print "fix-" $.Key) "Fix" . "Note" $.FixNote)}}{{end}}
   {{if .FixLinks}}<p class="crypto-propose">{{range .FixLinks}}<a class="button change-btn crypto-fix-bulk" href="{{.URL}}" target="_blank" rel="noopener noreferrer" title="{{$.FixTitle}}">Propose fix for {{.Hosts}} host{{if ne .Hosts 1}}s{{end}}{{if gt (len $.FixLinks) 1}} in {{.Org}}{{end}}</a> {{end}}</p>{{else if .FixHosts}}<p class="small muted crypto-propose">{{.FixLabel}}: one host at a time, from <b>Which hosts</b>.</p>{{end}}
@@ -325,7 +325,7 @@ its pending updates are likely incomplete (report.AptStaleAfter). */}}
   <div class="section-head"><h2 id="crypto-h">Cryptography{{with .Severity}} <span class="sev sev-{{sev .}}">{{.}}</span>{{end}}</h2><a class="small" href="/crypto">Fleet view</a></div>
   {{range .Issues}}{{$d := .Def}}<div class="crypto-issue v-{{.Verdict}}" id="crypto-{{.Key}}">
     <div class="crypto-issue-head">{{template "cryptoverdict" .Verdict}}<h3>{{$d.Title}}</h3></div>
-    <p class="small">{{.Detail}}</p>
+    <p class="small">{{.Detail}}{{with .NeedsCollector}} <a class="pill warn needs-collector" href="#collector-gap" title="This host's collector is too old to test this: upgrade it to settle the verdict">collector {{.}} needed</a>{{end}}</p>
     <p class="small muted">{{$d.Why}}</p>
     {{with .Warning}}<p class="small crypto-warn">{{.}}</p>{{end}}
     {{with .FixText}}{{template "cryptofix" (dict "ID" (print "hfix-" $d.Key) "Fix" . "Note" $d.FixNote)}}{{end}}
@@ -346,4 +346,17 @@ its pending updates are likely incomplete (report.AptStaleAfter). */}}
   {{with .Nginx}}<p class="small">nginx's settings: {{range .}}{{template "cryptoalg" .Algorithm}}{{if .Refused}} <span class="muted small">(OpenSSL refuses it)</span>{{end}} {{end}}</p>{{end}}
   {{if or .OpenSSL .AcceptText}}<p class="small muted">{{with .OpenSSL}}OpenSSL {{.}}. {{end}}{{with .AcceptText}}Probes: {{.}}.{{end}}</p>{{end}}
   </details>
+</section>{{end}}{{end}}
+
+{{/* collectorgap: hosts whose collector is too old to report some of what
+     the hub shows (web.collectorGap), with how to upgrade them. */}}
+{{define "collectorgap"}}{{with .}}<section class="card collector-gap-banner" aria-labelledby="collector-gap-h">
+  <h2 id="collector-gap-h"><span class="pill warn">blind spots</span> {{.Hosts}} of {{.Total}} host{{if ne .Total 1}}s{{end}} run{{if eq .Total 1}}s{{end}} a collector older than {{.Latest}}</h2>
+  <p class="small">Heimdall can't see these there until the collector is upgraded:</p>
+  <ul class="small gap-features">{{range .Features}}<li><strong>{{.Name}}</strong> <span class="muted">(collector {{trimV .Since}}, {{.N}} host{{if ne .N 1}}s{{end}})</span>: {{.Blind}}</li>{{end}}</ul>
+  <details class="small gap-hosts"><summary>Which hosts</summary>
+    <div class="scroll"><table class="small"><thead><tr><th>Host</th><th>Collector</th><th>Blind to</th></tr></thead><tbody>{{range .Rows}}<tr><td><a href="{{.URL}}">{{.Name}}</a>{{if ne .Org ""}} <span class="muted">{{.Org}}</span>{{end}}</td><td>{{.Version}}</td><td>{{join .Missing ", "}}</td></tr>{{end}}</tbody></table></div>
+  </details>
+  {{if .Upgrades}}<p class="gap-propose">{{$multi := gt (len .Upgrades) 1}}{{range .Upgrades}}<a class="button change-btn collector-upgrade-bulk" href="{{.URL}}" target="_blank" rel="noopener noreferrer" title="Opens your change-management tool, which drafts upgrading the collector on {{if eq .Hosts 1}}this host{{else}}these {{.Hosts}} hosts{{end}}">Propose collector upgrade{{if $multi}} · {{.Org}}{{end}} ({{.Hosts}})</a> {{end}}</p>
+  {{else}}<p class="small muted gap-hint">On each server: <code>sudo heimdall-collect upgrade</code> (it keeps the server's settings, and reinstalls the login watch where it's on).</p>{{end}}
 </section>{{end}}{{end}}

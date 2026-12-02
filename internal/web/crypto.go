@@ -68,6 +68,10 @@ type cryptoIssueHost struct {
 	Detail         string
 	Warning        string // what to check before proposing the fix
 	FixURL         string // proposes the fix on this host
+	// NeedsCollector is the collector version that would settle an
+	// untested or unknown verdict ("" when the host's has it).
+	NeedsCollector string
+	NeedsURL       string // the host's collector notes
 }
 
 // cryptoTally is how many hosts an issue has a verdict on.
@@ -126,6 +130,9 @@ type cryptoBody struct {
 	Hosts    int // in scope
 	Reported int // with an inventory (collector 0.5.52 on)
 	Inferred int // hosts whose SSH lists come from OpenSSH's defaults
+	// CollectorGap: hosts whose collector is too old for some of this
+	// page (collectorgap.go); nil when none.
+	CollectorGap *collectorGap
 }
 
 // cryptoQuery is /crypto's URL for the given filters.
@@ -201,6 +208,8 @@ func (s *server) cryptoPage(w http.ResponseWriter, r *http.Request, v *auth.View
 		return ok && v.Scope.CanOperate(id) && s.cfg.ChangeLink.ActionURL != ""
 	}
 
+	body.CollectorGap = newCollectorGap(s.cfg.ChangeLink, rep.Hosts, orgIDs, cryptoFeature, v.Scope.CanOperate)
+
 	rows := map[string]*cryptoAlgRow{}
 	cards := map[string]*cryptoIssueCard{}
 	var sshPQ, sshNo, sshUnknown, tlsHosts, tlsNo int
@@ -237,7 +246,8 @@ func (s *server) cryptoPage(w http.ResponseWriter, r *http.Request, v *auth.View
 			if is.Verdict.Rank() < c.Verdict.Rank() {
 				c.Verdict = is.Verdict
 			}
-			ih := cryptoIssueHost{Name: h.Name, URL: hostLink, Verdict: is.Verdict, Detail: is.Detail, Warning: is.Warning}
+			ih := cryptoIssueHost{Name: h.Name, URL: hostLink, Verdict: is.Verdict, Detail: is.Detail, Warning: is.Warning, NeedsCollector: is.NeedsCollector,
+				NeedsURL: hostURL(h.Org, h.Name) + "#collector-gap"}
 			if body.ShowOrgs {
 				ih.Org = h.Org
 			}

@@ -31,6 +31,8 @@
 
 {{if .News}}<a class="news-strip" href="/news?affects=me"><span class="pill bad">news</span> <span><strong>{{.News}}</strong> in the news affect{{if eq .News 1}}s{{end}} your hosts</span> <span aria-hidden="true">→</span></a>{{end}}
 
+{{template "collectorgap" .CollectorGap}}
+
 <section class="tiles" aria-label="Summary">
   {{range .Tiles}}<a class="tile{{with .Class}} {{.}}{{end}}" href="{{.Href}}"><span class="n">{{num .N}}</span><span class="l">{{.Label}}</span><span class="s">{{.Sub}}</span></a>
   {{end}}

@@ -82,6 +82,9 @@ type Host struct {
 	// through internal/cryptoinv's catalog; nil before its collector
 	// reports it (0.5.52). Weak items there are a medium finding.
 	Crypto *cryptoinv.Inventory `json:"crypto,omitempty"`
+	// Collector is the host's collector: its version, whether upgrading it
+	// would change it, and what the hub can't see until it's upgraded.
+	Collector *CollectorState `json:"collector,omitempty"`
 	// ThirdParty are the installed packages from apt sources other than
 	// the distro's, by source (thirdparty.go): distro advisories don't
 	// judge them. Nil when there are none or the collector doesn't say.
@@ -519,6 +522,8 @@ func Build(ctx context.Context, st *store.Store, f Filter, now time.Time) (*Repo
 			}
 			host.Crypto = cryptoinv.AnalyzeHost(c, cryptoinv.Packages{SSH: ssh, Nginx: nginx})
 		}
+		host.Collector = collectorState(sum.CollectorVersion, findings.PackageManager(inv) == "windows")
+		markCollectorNeeds(host.Crypto, host.Collector)
 		if p, ok := phps[h.ID]; ok && findings.PackageManager(inv) == "dpkg" {
 			phpUse(&host, p, inv.Packages)
 		}

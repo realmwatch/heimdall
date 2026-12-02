@@ -790,6 +790,7 @@ var funcs = template.FuncMap{
 		return "unknown"
 	},
 	"join":           strings.Join,
+	"trimV":          trimV,
 	"cryptoURL":      cryptoQuery,
 	"collectorFlags": collectorFlags,
 	// findings passes a findings list to the findingsSplit partial along
