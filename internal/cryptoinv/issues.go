@@ -57,6 +57,10 @@ type Issue struct {
 	Action string `json:"action,omitempty"`
 	// Warning is what to check before proposing the fix, "" nothing.
 	Warning string `json:"warning,omitempty"`
+	// NeedsCollector is the collector version ("0.5.53") that would settle
+	// an untested or unknown verdict, when the host's is older; "" when
+	// its collector already reports what's needed (internal/report sets it).
+	NeedsCollector string `json:"needs_collector,omitempty"`
 }
 
 // Kinds: Issue.Kind's values.
