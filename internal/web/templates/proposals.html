@@ -1,0 +1,49 @@
+{{define "content"}}{{$csrf := .CSRF}}{{with .Body}}
+<h1>Proposals</h1>
+{{if .Error}}<p class="alert" role="alert">{{.Error}}</p>{{end}}
+<p class="muted">Changes proposed from Heimdall, as your change-management tool reports them: what's waiting, what's running, and how each ended. Each proposal's own buttons in Heimdall say so too.</p>
+{{if .NewToken}}
+<section class="card token-new" aria-labelledby="new-token-h">
+  <h2 id="new-token-h">New change-status token for {{.NewOrg}}</h2>
+  <p><strong>Copy it now. You won't see it again</strong>: Heimdall keeps only a hash. Enter it in your change-management tool's settings for {{.NewOrg}}.</p>
+  <div class="codebox"><code id="new-token">{{.NewToken}}</code><button type="button" class="copy" data-copy="new-token" hidden>Copy</button></div>
+  <p class="hint">It can only report proposal states for {{.NewOrg}}{{with .Endpoint}}, to <code>{{.}}</code>{{end}}. It reads nothing.</p>
+</section>
+{{end}}
+{{template "proposal-table" (dict "Title" "Needs attention" "ID" "attention" "Rows" .Attention "Empty" "Nothing stuck or failed.")}}
+{{template "proposal-table" (dict "Title" "Under way" "ID" "under-way" "Rows" .UnderWay "Empty" "Nothing under way.")}}
+{{template "proposal-table" (dict "Title" "Finished in the last 14 days" "ID" "recent" "Rows" .Recent "Empty" "Nothing finished recently.")}}
+{{if .AdminOrgs}}
+<section class="card" id="tokens" aria-labelledby="tokens-h">
+  <h2 id="tokens-h">Change-status tokens</h2>
+  <p class="muted">Your change-management tool reports each proposal's state with its org's token{{with .Endpoint}} (<code>POST {{.}}</code>){{else}}, on the MCP listener (turn on [mcp] first){{end}}. A token reports for its own org only.</p>
+  {{if .Tokens}}<div class="scroll"><table>
+    <thead><tr><th>Org</th><th>Name</th><th>Created</th><th>Last used</th><th></th></tr></thead>
+    <tbody>{{range .Tokens}}<tr>
+      <td>{{.OrgSlug}}</td><td>{{.Name}}</td><td>{{ts .CreatedAt}} <span class="muted small">by {{.CreatedBy}}</span></td>
+      <td>{{if .LastUsedAt.IsZero}}<span class="muted">never</span>{{else}}{{ts .LastUsedAt}}{{end}}</td>
+      <td>{{if .RevokedAt.IsZero}}<form method="post" action="/proposals/tokens/revoke"><input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="org" value="{{.OrgSlug}}"><button type="submit" class="secondary">Revoke</button></form>{{else}}<span class="muted">revoked {{ts .RevokedAt}}</span>{{end}}</td>
+    </tr>{{end}}</tbody>
+  </table></div>{{end}}
+  <form method="post" action="/proposals/tokens" class="row">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <label>Org <select name="org">{{range .AdminOrgs}}<option value="{{.Slug}}">{{.Name}}</option>{{end}}</select></label>
+    <label>Name <input name="name" maxlength="100" placeholder="change-management tool" autocomplete="off"></label>
+    <button type="submit">Create token</button>
+  </form>
+</section>
+{{end}}
+{{end}}{{end}}
+
+{{define "proposal-table"}}<section class="card proposals" id="{{.ID}}" aria-labelledby="{{.ID}}-h">
+  <h2 id="{{.ID}}-h">{{.Title}}</h2>
+  {{if .Rows}}<div class="scroll"><table>
+    <thead><tr><th>Proposal</th><th>Hosts</th><th>State</th><th>Since</th></tr></thead>
+    <tbody>{{range .Rows}}<tr>
+      <td>{{if .SafeURL}}<a href="{{.SafeURL}}" target="_blank" rel="noopener noreferrer">{{if .Action}}{{.Action}}{{else}}{{join .Operations ", "}}{{end}}</a>{{else}}{{if .Action}}{{.Action}}{{else}}{{join .Operations ", "}}{{end}}{{end}}{{if .Auto}} <span class="pill muted" title="Approved by the tool's automation">auto</span>{{end}}{{with .Detail}}<div class="muted small">{{.}}</div>{{end}}</td>
+      <td>{{$org := .OrgSlug}}{{range $i, $h := .Hosts}}{{if lt $i 5}}{{if $i}}, {{end}}<a href="{{hostURL $org $h.Name}}">{{$h.Name}}</a>{{end}}{{end}}{{if gt (len .Hosts) 5}} <span class="muted">… {{len .Hosts}} hosts in all</span>{{end}}</td>
+      <td><span class="pill {{.Class}}">{{.Label}}</span>{{if .Stuck}} <span class="pill warn" title="No news for over a day">stuck</span>{{end}}</td>
+      <td>{{ts .At}}</td>
+    </tr>{{end}}</tbody>
+  </table></div>{{else}}<p class="muted">{{.Empty}}</p>{{end}}
+</section>{{end}}

@@ -49,6 +49,9 @@ type Config struct {
 	// tools. nil: one from the store alone (built-in IP knowledge, the
 	// default ban weights, the stored web offenders).
 	Threats *threats.Lister
+	// StaleAfter is when a host that stopped reporting counts as stale
+	// ([hosts] stale_after): patch_candidates blocks it. 0: never.
+	StaleAfter time.Duration
 }
 
 type Server struct {
@@ -60,6 +63,8 @@ type Server struct {
 	tools   map[string]tool
 	order   []string
 	threats *threats.Lister
+	// changeRate limits proposal status reports per token (changes.go).
+	changeRate rateWindow
 }
 
 func New(cfg Config, st *store.Store, log *slog.Logger, now func() time.Time) (*Server, error) {
@@ -103,6 +108,14 @@ type response struct {
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "no-store")
+	if r.URL.Path == ChangesPath { // its own per-org tokens (changes.go)
+		if o := r.Header.Get("Origin"); o != "" && o != s.origin {
+			http.Error(w, "origin not allowed", http.StatusForbidden)
+			return
+		}
+		s.serveChanges(w, r)
+		return
+	}
 	purpose := store.PurposeMCP
 	switch r.URL.Path {
 	case Path:

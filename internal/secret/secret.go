@@ -28,6 +28,10 @@ const MCPPrefix = "hmd_mcp_"
 // ThreatsPrefix marks per-user tokens for the threat list's REST API.
 const ThreatsPrefix = "hmd_threats_"
 
+// ChangesPrefix marks per-org change-status tokens: a change-management
+// tool reports its proposals' states with one (POST /api/v1/changes).
+const ChangesPrefix = "hmd_changes_"
+
 // NewToken returns a random token with the given prefix and its hash.
 func NewToken(prefix string) (token string, hash [32]byte) {
 	b := make([]byte, 32)

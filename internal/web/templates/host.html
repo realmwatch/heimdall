@@ -166,6 +166,19 @@
 </section>
 {{end}}
 
+{{with .Proposals}}<section class="card proposals" id="proposals" aria-labelledby="proposals-h">
+  <h2 id="proposals-h">Proposals</h2>
+  <p class="muted small">Changes proposed for this host, as your change-management tool reports them. <a href="/proposals">All proposals</a></p>
+  <div class="scroll"><table>
+    <thead><tr><th>Proposal</th><th>State</th><th>History</th><th>Since</th></tr></thead>
+    <tbody>{{range .}}<tr>
+      <td>{{if .SafeURL}}<a href="{{.SafeURL}}" target="_blank" rel="noopener noreferrer">{{if .Action}}{{.Action}}{{else}}{{join .Operations ", "}}{{end}}</a>{{else}}{{if .Action}}{{.Action}}{{else}}{{join .Operations ", "}}{{end}}{{end}}{{if .Auto}} <span class="pill muted" title="Approved by the tool's automation">auto</span>{{end}}{{if gt (len .Hosts) 1}} <span class="muted small">with {{len .Hosts}} hosts</span>{{end}}{{with .Detail}}<div class="muted small">{{.}}</div>{{end}}</td>
+      <td><span class="pill {{.Class}}">{{.Label}}</span>{{if .Stuck}} <span class="pill warn" title="No news for over a day">stuck</span>{{end}}</td>
+      <td class="small muted">{{range $i, $e := .Events}}{{if $i}} → {{end}}<span title="{{time $e.At}}{{with $e.Detail}} · {{.}}{{end}}">{{$e.State}}</span>{{end}}</td>
+      <td>{{ts .At}}</td>
+    </tr>{{end}}</tbody>
+  </table></div>
+</section>{{end}}
 <section id="findings">
   <h2>Findings</h2>
   {{template "chips" (chipsFor .Report.Counts .OSView)}}

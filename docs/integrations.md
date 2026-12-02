@@ -4,7 +4,8 @@ Heimdall finds what needs patching and never changes a server itself. If you use
 
 - **Fix links** take you from a finding to a draft of its fix in that tool.
 - **The report webhook** tells the tool when a host has reported again, so it can check whether the fix worked.
-- **MCP** lets the tool read findings by id, and find a host by its machine ID.
+- **MCP** lets the tool read findings by id, find a host by its machine ID, and list what each host needs patched (`patch_candidates`).
+- **Proposal status** lets the tool tell Heimdall what became of each proposal, so its buttons say "already proposed", "running" or "done".
 
 None of these lets anyone change anything through Heimdall. The hub still never connects to a server, and holds no credential for the other tool.
 
@@ -128,6 +129,73 @@ To check your code against a known value: `printf '1700000000.{}' | openssl dgst
 - Events can be lost: a receiver that's down for longer than the retries, a full queue (256 events), or a hub restart. **Receivers should poll as well**, for example every 15 minutes, and treat the webhook as "check now".
 - The hub may reach only the webhook URL's host, over HTTPS.
 
+## Proposal status
+
+The tool can report each proposal's state back, so Heimdall shows it where the proposal came from: the button that drafted it is softened and gets a pill ("Already proposed · awaiting approval", "Running", "Last proposal done ✓", "Last proposal failed"), the host page lists the host's proposals with their history, and **Proposals** (`/proposals`) lists them across the fleet, stuck (no news for a day while under way), failed, mismatched and unverified first. Viewers see the states; nothing about a proposal can be changed from Heimdall.
+
+**Tokens.** An org admin creates a change-status token for the org on the Proposals page (shown once, stored as a hash, audited; at most 5 live per org) and enters it in the tool's settings for that org. A token reports for its own org only and reads nothing.
+
+**The report.** On the MCP listener (so `[mcp]` must be on), beside the threat list:
+
+```
+POST /api/v1/changes
+Authorization: Bearer hmd_changes_…
+Content-Type: application/json
+
+{
+  "id": "4711",
+  "ref": "9f2c4e1a0b3d5c6e",
+  "action": "nginx.tls_profile",
+  "operations": ["nginx.tls_intermediate@1"],
+  "org": "acme",
+  "hosts": ["web-01", "web-02"],
+  "params": {"profile": "intermediate"},
+  "state": "awaiting_approval",
+  "auto": false,
+  "url": "https://changes.example.com/proposals/4711",
+  "at": "2026-12-02T14:03:00Z",
+  "detail": "Waiting for a second approver"
+}
+```
+
+| Field | |
+| --- | --- |
+| `id` | The tool's id for the proposal (1–128 of `A-Z a-z 0-9 . _ : -`), unique in the org. Every report for the proposal uses it. |
+| `ref` | The `ref` parameter of the link that drafted it (16 lowercase hex characters), or `null`. |
+| `action` | Heimdall's action name (`updates.install`, `nginx.tls_profile`, …), or `null` for a proposal Heimdall didn't draft. |
+| `operations` | The tool's own operations, such as `packages.upgrade@1`. Shown when `action` is `null`. At most 20. |
+| `org` | The org's slug. It must be the token's org, or the report gets `401`. |
+| `hosts` | The host names it covers (1–500). Hosts Heimdall doesn't know are skipped. |
+| `params` | The link's params, as an object of strings (at most 20), or `null`. |
+| `state` | One of `drafted`, `awaiting_approval`, `approved`, `running`, `verifying` (under way), `done`, `mismatch`, `unverified`, `failed`, `rolled_back`, `rejected`, `cancelled`, `expired`. |
+| `auto` | `true` when the tool's automation approved it. |
+| `url` | The proposal's page in the tool: `https` only. It's the pill's link. |
+| `at` | When the proposal entered this state (RFC 3339). A time in the future counts as now. |
+| `detail` | Up to 200 characters, shown as plain text in a tooltip and on the Proposals page. |
+
+Unknown fields are ignored. Responses: `204` stored (also when no host is known, so it isn't retried), `400` with what's wrong, `401` for a missing, revoked or wrong token or another org (stop retrying and say so), `413` over 16 KiB, `429` over 300 reports a minute per token (with `Retry-After`).
+
+- **Send every state change, retrying with backoff.** Reports can arrive in any order: Heimdall keeps the one with the newest `at` per `id`, and an older one only goes into its history, so the pill never goes back.
+- **The ref.** For an org with a live token, every change link Heimdall shows gets `ref=` at the end of its query: a hash of what the link drafts (its action, org, host or hosts, and params). The same button always carries the same ref, and Heimdall stores nothing for it. Keep it with the proposal and send it back. A proposal matches a button when it's for the same org and at least one of the button's hosts, and either echoes the button's ref or has the same `action` and `params` (compared without `ref` and `hosts`). So a proposal the tool drafted itself for a host still lights up the matching button, as long as it names Heimdall's action and params.
+- **Proposals Heimdall didn't draft** (`action` and `ref` `null`) appear only on the host's page and the Proposals page.
+- The MCP `host` tool returns the host's `proposals` (newest first: `id`, `action`, `operations`, `state`, `in_flight`, `auto`, `url`, `detail`, `at`, `first_at`, `hosts`) and `proposal_in_flight`, and `patch_candidates` marks what's already under way, so an automated tool doesn't propose twice.
+
+## Automatic patch proposals
+
+A tool that drafts patching on its own schedule reads **`patch_candidates`** over MCP (the user behind its token needs the viewer role on each org). It returns `generated_at` and, for each visible host that has reported:
+
+| Field | |
+| --- | --- |
+| `org`, `host` | Which host. |
+| `env`, `env_slug` | Its environment's slug, and the rollout ring it names: `prod` (a slug with `prod`, or `live`), `staging` (`stag`, `uat`, `preprod`), `dev` (`dev`, `test`, `qa`, `sandbox`), or `null` when the slug doesn't say. |
+| `batch` | Its batch in an open patch plan it's not yet done in, or `null`. |
+| `needed` | What it needs, each `{action, urgency, reason, urgent_since, security_count, in_flight}`: `updates.install` (updates are pending; `security_count` of them security), `system.reboot` (a reboot is required and no live patch lets it wait), `kernel.remove` (old kernels are installed) and `collector.upgrade` (the collector is behind). |
+| `in_flight` | A proposal for the host is under way (see [Proposal status](#proposal-status)); each `needed` item's `in_flight` says whether one for that action is. |
+| `blocked_reason` | Why nothing should run on it now, or `null`: an open anomaly (a tripwire: something changed that no one explained), not reporting for longer than `[hosts] stale_after`, or apt's package lists being stale (so pending updates may be incomplete). Check it again right before approving and right before running. |
+| `last_seen` | Its last report. |
+
+`urgency` is `urgent` when a pending update (for `updates.install`), or the newer kernel a reboot boots (for `system.reboot`), fixes a known-exploited, in-the-news or critical finding; `reason` names the first such finding, and `urgent_since` is when it became urgent: the later of when Heimdall first saw the finding on the host and when it was listed as known-exploited, named in the news or published. Everything else is `routine`. The report webhook says when to look again; poll as well (every 15 minutes is plenty).
+
 ## Reading findings
 
 A tool reads Heimdall through [MCP](mcp.md), like any assistant: it uses a token belonging to a Heimdall user with the **viewer** role on the orgs it works with. MCP is read-only for every user.
@@ -144,7 +212,8 @@ A typical loop:
 
 ## Security notes
 
-- Heimdall stays a sink: none of these features makes the hub call a server or run anything. The webhook is an outbound notice with no data, and Fix links are plain links.
+- Heimdall stays a sink: none of these features makes the hub call a server or run anything. The webhook is an outbound notice with no data, Fix links are plain links, and proposal status only records what the tool says.
+- A stolen change-status token can make Heimdall show false proposal states for its org, nothing more: it reads nothing and changes nothing on a server. Revoke it on the Proposals page.
 - A forged or replayed webhook can at most make a receiver read sooner, as long as it checks the signature, timestamp and delivery id.
 - The signing secret is a systemd credential, never in `heimdall.toml`. Rotate it by running `report-webhook set` again, then updating the receiver.
 - A stolen viewer token exposes what that user can see in Heimdall's UI, read-only. Use one user per tool, with access to only the orgs it needs, and revoke its token from the Users page.

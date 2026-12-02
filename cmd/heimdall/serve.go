@@ -128,7 +128,8 @@ func cmdServe(a *app, args []string) error {
 		// zone sync recorded (none without [cloudflare]).
 		tl := &threats.Lister{Store: s, Ranker: &logins.Ranker{Store: s, IPs: ips, Edge: cloudflareEdgeSet()},
 			Bans: cfg.Bans, Now: time.Now, Web: threats.StoreWeb(s)}
-		h, err := mcp.New(mcp.Config{BaseURL: cfg.MCP.BaseURL, Version: version, Name: cfg.MCP.ConnectorName(), Threats: tl}, s, log.With("component", "mcp"), time.Now)
+		h, err := mcp.New(mcp.Config{BaseURL: cfg.MCP.BaseURL, Version: version, Name: cfg.MCP.ConnectorName(), Threats: tl,
+			StaleAfter: cfg.Hosts.StaleAfter.Duration}, s, log.With("component", "mcp"), time.Now)
 		if err != nil {
 			return err
 		}

@@ -157,7 +157,10 @@ type hostBody struct {
 	DisabledSites  []disabledSite
 	ShowArchived   bool
 	HiddenArchived int
-	CleanupURL     string                    // drafts cleaning up release-upgrade leftovers (changelink.go)
+	CleanupURL     string // drafts cleaning up release-upgrade leftovers (changelink.go)
+	// Proposals are the host's change proposals reported by a
+	// change-management tool, newest first (proposals.go).
+	Proposals      []changeView
 	NginxHTTP2Off  string                    // drafts turning off nginx's HTTP/2 (changelink.go)
 	CryptoLinks    map[string]cryptoHostLink // crypto fix proposals, by issue key (cryptofix.go)
 	NginxRestart   string                    // drafts restarting nginx onto its updated binary
@@ -214,6 +217,7 @@ func (s *server) hostPage(w http.ResponseWriter, r *http.Request, v *auth.Viewer
 		return
 	}
 	body.Env = host.EnvSlug
+	body.Proposals = s.hostProposals(r, host.ID)
 	if body.CanAdmin {
 		if body.Envs, err = s.st.ListEnvs(ctx, host.OrgSlug); err != nil {
 			s.fail(w, r, v, err)

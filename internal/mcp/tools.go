@@ -96,6 +96,18 @@ func (s *Server) registerTools() {
 			return map[string]any{"findings": first(items, n), "total": len(items), "truncated": len(items) > n}, nil
 		},
 	})
+	s.add("patch_candidates", tool{
+		description: "What each visible host needs to stay patched, for drafting patch proposals on a schedule or as soon as an urgent fix is ready. " +
+			"Per host: org, host, env (prod, staging or dev from its environment's name; null when it doesn't say) and env_slug, batch (its batch in an open patch plan, or null), " +
+			"needed (each action: updates.install, system.reboot, kernel.remove or collector.upgrade, with urgency routine or urgent, reason, urgent_since, " +
+			"security_count for updates.install, and in_flight: a proposal for it is under way), in_flight (any proposal under way), " +
+			"blocked_reason (why nothing should run now: an open anomaly, not reporting, stale apt lists; null when nothing blocks it) and last_seen. " +
+			"Urgent: a pending update or reboot fixes a known-exploited, in-the-news or critical finding; urgent_since is when it first became so. Plus generated_at.",
+		schema: obj(map[string]any{"org": orgArg}),
+		run: func(ctx context.Context, c caller, a map[string]any) (any, error) {
+			return s.patchCandidates(ctx, c, arg(a, "org"))
+		},
+	})
 	s.add("host", tool{
 		description: "One host: OS and lifecycle, runtimes, finding counts and top findings, sites, containers, last check-in, " +
 			"release_leftovers (apt sources and packages an in-place release upgrade left, and what loads them), " +
@@ -106,6 +118,7 @@ func (s *Server) registerTools() {
 			"tls_accept (whether nginx accepted TLS 1.0, TLS 1.1, 3DES or RSA key exchange), and issues (what to do, worst first: key, verdict accepted/fixnow/configured/unknown/leftover/refused/plan, detail, fix lines); " +
 			"null before collector 0.5.52; an issue an older collector leaves untested has needs_collector, the version that would settle it), " +
 			"host.collector (version, behind: upgrading it would change it, and missing_features: what Heimdall can't see on this host until its collector is upgraded, each with key, name, since and blind), " +
+			"proposals (this host's change proposals reported by a change-management tool, newest first: id, action, operations, state, in_flight, auto, url, detail, at, first_at, hosts) and proposal_in_flight, " +
 			"and its machine ID hash. Name it by hostname, or by machine (the hex SHA-256 of \"heimdall-machine:\" and /etc/machine-id).",
 		schema: obj(map[string]any{"host": str("Hostname"), "machine": str("Machine ID hash, instead of host"), "org": orgArg}),
 		run: func(ctx context.Context, c caller, a map[string]any) (any, error) {
@@ -125,7 +138,12 @@ func (s *Server) registerTools() {
 				if rh.Name == h.Name {
 					truncated := len(rh.Findings) > maxItems
 					rh.Findings = first(rh.Findings, maxItems)
-					return map[string]any{"host": rh, "machine": machine, "findings_truncated": truncated, "node_installs": rh.NodeInstalls(), "crypto": rh.Crypto}, nil
+					proposals, inFlight, err := s.hostProposals(ctx, h.ID)
+					if err != nil {
+						return nil, err
+					}
+					return map[string]any{"host": rh, "machine": machine, "findings_truncated": truncated, "node_installs": rh.NodeInstalls(), "crypto": rh.Crypto,
+						"proposals": proposals, "proposal_in_flight": inFlight}, nil
 				}
 			}
 			return map[string]any{"host": h.Name, "org": h.OrgSlug, "machine": machine, "status": "registered, never reported"}, nil
