@@ -76,13 +76,9 @@
   {{if .Content}}
   <h2 class="handoff-h">The prompt</h2>
   <pre class="handoff-msg" id="handoff-msg">{{.Content}}</pre>
-  <details class="handoff-file">
-    <summary>Then, in the prompt: <code>{{.FileName}}</code> <span class="muted small">the site, the repository's sites with their branches and PHP versions</span></summary>
-    <pre class="handoff-msg" id="handoff-file">{{.File}}</pre>
-  </details>
 
   <div class="handoff-note small">
-    <p><strong>What this shares:</strong> the PHP versions and composer.json's PHP requirement, the host and site names, each listed site's path, branch and PHP version, the repository, and your display name. {{if eq .As "personal"}}The thread is yours in Amp: who else can read it follows your Amp account's sharing settings.{{else}}Anyone in your Amp workspace who can see the service account's threads can read it.{{end}}</p>
+    <p><strong>What this shares:</strong> the prompt above, and nothing else: the PHP versions and composer.json's PHP requirement, the host and site names, each listed site's branch and PHP version, the repository, your display name and a link to the site in Heimdall. {{if eq .As "personal"}}The thread is yours in Amp: who else can read it follows your Amp account's sharing settings.{{else}}Anyone in your Amp workspace who can see the service account's threads can read it.{{end}}</p>
     <p><strong>Where it goes:</strong> a new Amp thread in the project <strong>{{.Project}}</strong>, started with {{if eq .As "personal"}}your own Amp API key{{else}}{{.Agent}}'s API key{{end}}. Heimdall links to it once it's started.</p>
   </div>
 

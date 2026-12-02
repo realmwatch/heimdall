@@ -92,7 +92,7 @@ func TestPHPHandoff(t *testing.T) {
 	if len(reqs) != 1 || len(fd.sent()) != 0 {
 		t.Fatalf("started %d threads, posted %d", len(reqs), len(fd.sent()))
 	}
-	if r := reqs[0]; !strings.HasPrefix(r.Prompt, shown+"\n\n") || !strings.Contains(r.Prompt, `"format": "heimdall.php-upgrade/v1"`) ||
+	if r := reqs[0]; r.Prompt != shown || strings.Contains(r.Prompt, "```") || strings.Contains(r.Prompt, "heimdall.php-upgrade/v1") ||
 		r.Project != testProjects[0].ID || !strings.HasPrefix(r.Title, "Heimdall PHP 8.4 · acme/example.com · ") {
 		t.Errorf("thread request %+v", r)
 	}

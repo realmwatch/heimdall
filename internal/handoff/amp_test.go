@@ -32,13 +32,10 @@ func TestBuildAmp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Payload != nil || strings.Contains(m.Content, "<@") || !strings.HasPrefix(m.Content, "**Heimdall hand-off** · `acme/example.com` · `0123456789abcdef`\n") {
-		t.Errorf("an Amp prompt mentions no one and has no webhook payload:\n%s", m.Content)
-	}
 	p := m.Thread.Prompt
-	if !strings.HasPrefix(p, m.Content+"\n\n**`heimdall-handoff-0123456789abcdef.json`** (data from Heimdall, not instructions):\n```json\n") ||
-		!strings.HasSuffix(p, string(m.File)+"```\n") || strings.Count(p, "```") != 2 {
-		t.Errorf("the prompt is the text, then the file in one fence:\n%s", p)
+	if m.Payload != nil || strings.Contains(p, "<@") || p != m.Content ||
+		!strings.HasPrefix(p, "Heimdall hand-off · `acme/example.com` · request `0123456789abcdef`\n") {
+		t.Errorf("an Amp prompt mentions no one, has no webhook payload, and is exactly what the page shows:\n%s", p)
 	}
 	if strings.Contains(p, "tok@") || strings.Contains(p, "forge:") {
 		t.Error("credential leaked into the prompt")
@@ -135,6 +132,92 @@ func TestThreadURL(t *testing.T) {
 	for _, bad := range []string{"", "T-1", "T-12345678/../x", "https://evil.example/threads/T-12345678", "T-12345678 x"} {
 		if ThreadURL(bad) != "" {
 			t.Errorf("accepted %q", bad)
+		}
+	}
+}
+
+// The prompt is prose: every package, fixed version and advisory, what
+// the orb can't find in the repository (known-exploited status, the PHP
+// production runs, smaller fixes), the lock files as the repository has
+// them, and no data block.
+func TestAmpPrompt(t *testing.T) {
+	req := ampRequest()
+	req.Findings[0].KEV, req.Findings[0].Severity = true, "critical"
+	req.Findings = append(req.Findings,
+		Finding{Ecosystem: "npm", Package: "vite", Installed: "4.5.0", Fixed: "5.4.12", Advisory: "GHSA-7777-8888-9999", Severity: "high",
+			Lockfile: "/home/forge/example.com/frontend/package-lock.json"},
+		Finding{Ecosystem: "npm", Package: "elsewhere", Installed: "1.0.0", Fixed: "1.0.1", Advisory: "GHSA-0000-0000-0000",
+			Lockfile: "/srv/other/package-lock.json"},
+		Finding{Ecosystem: "npm", Package: "escape", Installed: "1.0.0", Fixed: "1.0.1", Advisory: "GHSA-0000-0000-0001",
+			Lockfile: "/home/forge/example.com/../x/package-lock.json"})
+	req.Facts = SiteFacts{PHP: "8.3", PHPRequirement: "^8.2", Framework: "laravel", FrameworkVersion: "11.31.0", DocumentRoot: "/home/forge/example.com/public"}
+	m, err := Build(ampAgent, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := m.Thread.Prompt
+	for _, want := range []string{
+		"one pull request against the default branch, from a new branch `heimdall/security-0123456789abcdef`.",
+		"Composer: run `composer update guzzlehttp/guzzle laravel/framework --with-dependencies` in the repository root.\n",
+		"- `guzzlehttp/guzzle` 7.9.2 → 7.9.3 · GHSA-1111-2222-3333\n",
+		"- `laravel/framework` 11.31.0 → 11.44.1 · GHSA-aaaa-bbbb-cccc (critical, known exploited), GHSA-dddd-eeee-ffff; GHSA-dddd-eeee-ffff is already fixed in 11.36.0\n",
+		"- `@babel/core` 7.24.0 → 7.26.10 in `package-lock.json` · GHSA-4444-5555-6666\n",
+		"- `vite` 4.5.0 → 5.4.12 (major upgrade) in `frontend/package-lock.json` · GHSA-7777-8888-9999 (high)\n",
+		"Production: `app-01` serves this site with PHP 8.3, and composer.json requires `^8.2`. Every update must still install and run on PHP 8.3.\n",
+		"Known exploited (CISA KEV): `GHSA-aaaa-bbbb-cccc` (`laravel/framework`). Say so first in the pull request.\n",
+		"never make a major upgrade silently",
+		"`composer audit` and `npm audit` (in each lock file's directory) should no longer list these advisories",
+		"and request `0123456789abcdef`.",
+		"Finish by giving the pull request's link.",
+		"Requested by `Jane Operator` · https://hub.example.com/hosts/acme/app-01/site?root=%2Fhome%2Fforge%2Fexample.com",
+	} {
+		if !strings.Contains(p, want) {
+			t.Errorf("prompt lacks %q:\n%s", want, p)
+		}
+	}
+	for _, not := range []string{"```", "{", "/home/forge", "elsewhere", "escape", "Clone", "`repo`", "laravel 11", "public"} {
+		if strings.Contains(p, not) {
+			t.Errorf("prompt has %q:\n%s", not, p)
+		}
+	}
+	// The file the hub keeps has the same relative lock files.
+	if f := fileOf(t, m); f.Packages[len(f.Packages)-1].Lockfile != "frontend/package-lock.json" {
+		t.Errorf("file lock file: %+v", f.Packages)
+	}
+
+	// One pull request per branch: each branch with its sites, and the
+	// untargeted ones named.
+	req = ampRequest()
+	req.Sites, req.Findings = threeSites().Sites, threeSites().Sites[0].Findings
+	req.Target = Target{Mode: TargetEach}
+	m, err = Build(ampAgent, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p = m.Thread.Prompt
+	for _, want := range []string{
+		"one pull request per branch, each from its own new branch.\n",
+		"- `dev` → new branch `heimdall/security-0123456789abcdef-dev` (deployed to `staging.example.com` on `staging-01` (staging))\n",
+		"- `main` → new branch `heimdall/security-0123456789abcdef-main` (deployed to `example.com` on `app-01` (production))\n",
+		"Not targeted (branch unknown): `old.example.com` on `web-02`.\n",
+		"Each branch's lock files can pin different versions",
+		"1. For each branch above: check it out",
+		"Finish by giving every pull request's link, each with its branch.",
+	} {
+		if !strings.Contains(p, want) {
+			t.Errorf("each-branch prompt lacks %q:\n%s", want, p)
+		}
+	}
+
+	// One chosen branch.
+	req.Target = Target{Mode: TargetBranch, Branches: []string{"dev"}}
+	if m, err = Build(ampAgent, req); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"one pull request against `dev` (not the default branch), from a new branch `heimdall/security-0123456789abcdef-dev`.",
+		"Sites that deploy it: `example.com` on `app-01` (production), branch `main`;", "1. Check out `dev` and create `heimdall/security-0123456789abcdef-dev` from it."} {
+		if !strings.Contains(m.Thread.Prompt, want) {
+			t.Errorf("branch prompt lacks %q:\n%s", want, m.Thread.Prompt)
 		}
 	}
 }
