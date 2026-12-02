@@ -7,7 +7,6 @@ import (
 	"errors"
 	"slices"
 	"strconv"
-	"strings"
 )
 
 // Site is one site that deploys the hand-off's repository, with its own
@@ -94,11 +93,8 @@ func Branches(sites []Site) []string {
 }
 
 // pkgKey matches a package across sites: an npm lockfile by its path
-// inside the site, since each site has its own copy.
-func pkgKey(eco, name, lockfile, sitePath string) string {
-	if lockfile != "" {
-		lockfile = strings.TrimPrefix(lockfile, strings.TrimSuffix(sitePath, "/")+"/")
-	}
+// inside the repository (relFindings), since each site has its own copy.
+func pkgKey(eco, name, lockfile string) string {
 	return eco + "\x00" + lockfile + "\x00" + name
 }
 
@@ -114,7 +110,7 @@ func siteEntries(req Request, pkgs []Package) []SiteEntry {
 	}
 	want := map[string]bool{}
 	for _, p := range pkgs {
-		want[pkgKey(p.Ecosystem, p.Name, p.Lockfile, req.SitePath)] = true
+		want[pkgKey(p.Ecosystem, p.Name, p.Lockfile)] = true
 	}
 	var out []SiteEntry
 	seen := map[string]bool{}
@@ -151,16 +147,17 @@ func siteEntries(req Request, pkgs []Package) []SiteEntry {
 // hand-off to fix, and isn't listed.
 func SiteInstalled(own, site Site) []Installed {
 	want := map[string]bool{}
-	for _, p := range packages(own.Findings, 1) {
-		want[pkgKey(p.Ecosystem, p.Name, p.Lockfile, own.SitePath)] = true
+	for _, p := range packages(relFindings(own.Findings, own.SitePath), 1) {
+		want[pkgKey(p.Ecosystem, p.Name, p.Lockfile)] = true
 	}
+	site.Findings = relFindings(site.Findings, site.SitePath)
 	return installed(want, site)
 }
 
 func installed(want map[string]bool, s Site) []Installed {
 	out := []Installed{}
 	for _, p := range packages(s.Findings, 1) {
-		if want[pkgKey(p.Ecosystem, p.Name, p.Lockfile, s.SitePath)] {
+		if want[pkgKey(p.Ecosystem, p.Name, p.Lockfile)] {
 			out = append(out, Installed{Ecosystem: p.Ecosystem, Name: p.Name, Installed: p.Installed, Lockfile: p.Lockfile})
 		}
 	}

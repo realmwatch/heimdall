@@ -77,8 +77,9 @@ func TestBuildPayload(t *testing.T) {
 			{Ecosystem: "composer", Name: "laravel/framework", Installed: "11.31.0", Fixed: "11.44.1",
 				Advisories: []string{"GHSA-aaaa-bbbb-cccc", "GHSA-dddd-eeee-ffff"},
 				Fixes:      []Fix{{"GHSA-aaaa-bbbb-cccc", "11.44.1"}, {"GHSA-dddd-eeee-ffff", "11.36.0"}}},
+			// The lock file as the repository has it.
 			{Ecosystem: "npm", Name: "@babel/core", Installed: "7.24.0", Fixed: "7.26.10", Advisories: []string{"GHSA-4444-5555-6666"},
-				Lockfile: "/home/forge/example.com/package-lock.json"},
+				Lockfile: "package-lock.json"},
 		},
 		Command:     "composer update guzzlehttp/guzzle laravel/framework --with-dependencies",
 		RequestedBy: "Jane Operator", Link: testRequest().Link,
@@ -135,7 +136,9 @@ func TestBuildHostileInput(t *testing.T) {
 			t.Errorf("invalid advisory kept: %v", p.Advisories)
 		}
 	}
-	if fmt.Sprint(names) != "[acme/adv guzzlehttp/guzzle laravel/framework @babel/core]" {
+	// @babel/core's lock file isn't inside this site's path, so it goes,
+	// like the relative one.
+	if fmt.Sprint(names) != "[acme/adv guzzlehttp/guzzle laravel/framework]" {
 		t.Errorf("packages = %v", names)
 	}
 	if strings.Contains(m.Content, "```") || strings.Contains(m.Content, "evil") {
