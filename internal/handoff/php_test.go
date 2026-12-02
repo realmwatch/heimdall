@@ -29,7 +29,22 @@ func TestBuildPHP(t *testing.T) {
 			t.Errorf("prompt lacks %q:\n%s", want, msg.Content)
 		}
 	}
-	if !strings.HasPrefix(msg.Thread.Prompt, msg.Content+"\n\n") || msg.Thread.Title != "Heimdall PHP 8.4 · acme/app · 0123456789abcdef" ||
+	// The prompt is prose only, exactly what the page shows: the sites
+	// with their branches and PHP versions, the branch to create and the
+	// request ID by value, and no data block.
+	for _, want := range []string{"Create `heimdall/php-8.4-compat-01234567` from", "Mention request `0123456789abcdef`.",
+		"Sites that deploy it: `app.example.com` on `web-01` (branch `main`, PHP 8.1); `/var/www/app` on `web-02` (PHP unknown).",
+		"Requested by `Jane` · https://heimdall.example.com/hosts/acme/web-01/site?root=%2Fvar%2Fwww%2Fapp"} {
+		if !strings.Contains(msg.Content, want) {
+			t.Errorf("prompt lacks %q:\n%s", want, msg.Content)
+		}
+	}
+	for _, not := range []string{"```", "`sites`", "`request_id`", "`suggested_branch`", "Clone"} {
+		if strings.Contains(msg.Content, not) {
+			t.Errorf("prompt has %q", not)
+		}
+	}
+	if msg.Thread.Prompt != msg.Content || msg.Thread.Title != "Heimdall PHP 8.4 · acme/app · 0123456789abcdef" ||
 		msg.Thread.Project != "11111111-0000-0000-0000-000000000001" {
 		t.Errorf("thread %+v", msg.Thread)
 	}

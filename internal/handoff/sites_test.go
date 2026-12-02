@@ -75,10 +75,10 @@ func TestBuildSites(t *testing.T) {
 		t.Errorf("detached commit: %+v", f.Sites[3])
 	}
 	// Each site's own installed versions of the hand-off's packages only,
-	// npm matched by the lockfile's place in the site.
+	// npm matched by the lockfile's place in the repository.
 	st := f.Sites[1].Installed
 	if len(st) != 2 || st[0] != (Installed{Ecosystem: "composer", Name: "laravel/framework", Installed: "11.40.0"}) ||
-		st[1] != (Installed{Ecosystem: "npm", Name: "@babel/core", Installed: "7.25.0", Lockfile: "/home/forge/staging.example.com/package-lock.json"}) {
+		st[1] != (Installed{Ecosystem: "npm", Name: "@babel/core", Installed: "7.25.0", Lockfile: "package-lock.json"}) {
 		t.Errorf("staging installed: %+v", st)
 	}
 	if len(f.Sites[0].Installed) != 3 {

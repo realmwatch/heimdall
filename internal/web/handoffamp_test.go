@@ -87,7 +87,7 @@ func TestHandoffAmp(t *testing.T) {
 	}
 	form, shown := confirm(t, e, "amp")
 	cp = html.UnescapeString(e.get(handoffURL("acme", "app-01", siteRoot, "amp"), signedIn(e)).Body.String())
-	for _, want := range []string{"Start Amp thread", "The prompt", "Then, in the prompt: <code>heimdall-handoff-", "Where it goes:</strong> a new Amp thread in the project <strong>acme/example</strong>",
+	for _, want := range []string{"Start Amp thread", "The prompt", "the prompt above: the package names", "Where it goes:</strong> a new Amp thread in the project <strong>acme/example</strong>",
 		"<strong>acme/example</strong> <span class=\"muted small\">matched by repository</span>"} {
 		if !strings.Contains(cp, want) {
 			t.Errorf("confirm page lacks %q", want)
@@ -106,7 +106,9 @@ func TestHandoffAmp(t *testing.T) {
 		t.Fatalf("started %d threads, posted %d", len(reqs), len(fd.sent()))
 	}
 	req := reqs[0]
-	if !strings.HasPrefix(req.Prompt, shown+"\n\n") || !strings.Contains(req.Prompt, "```json\n{") ||
+	// The thread starts with exactly the prompt the page showed, and
+	// nothing more: no data block.
+	if req.Prompt != shown || strings.Contains(req.Prompt, "```") || strings.Contains(cp, "heimdall-handoff-") ||
 		req.Project != testProjects[0].ID || !strings.HasPrefix(req.Title, "Heimdall hand-off · acme/example.com · ") {
 		t.Errorf("thread request %+v", req)
 	}

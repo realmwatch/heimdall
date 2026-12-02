@@ -89,6 +89,7 @@ var (
 	advisoryRe   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$`)
 	requestIDRe  = regexp.MustCompile(`^[0-9a-f]{16}$`)
 	pathRe       = regexp.MustCompile(`^/[A-Za-z0-9._@+-]+(/[A-Za-z0-9._@+-]+)*$`)
+	relPathRe    = regexp.MustCompile(`^[A-Za-z0-9._@+-]+(/[A-Za-z0-9._@+-]+)*$`)
 	linkRe       = regexp.MustCompile(`^https?://[A-Za-z0-9.\-:\[\]]+/[A-Za-z0-9._~/?&=%+-]*$`)
 	nameRe       = regexp.MustCompile(`^[A-Za-z0-9._*-]{1,253}$`)
 	cveRe        = regexp.MustCompile(`^CVE-[0-9]{4}-[0-9]{4,7}$`)
@@ -104,7 +105,10 @@ type Finding struct {
 	Installed string
 	Fixed     string
 	Advisory  string
-	Lockfile  string // npm: the package-lock.json it's from
+	// npm: the package-lock.json it's from. Build takes the server's
+	// path (inside the site) and makes it the repository's
+	// (package-lock.json, frontend/package-lock.json).
+	Lockfile string
 	// For the attached file.
 	Severity string // critical, high, medium, low or anything else (unknown)
 	CVEs     []string
@@ -259,7 +263,7 @@ func packages(fs []Finding, maxAdv int) []Package {
 				continue
 			}
 		case "npm":
-			if !npmName.MatchString(f.Package) || !pathRe.MatchString(f.Lockfile) || len(f.Lockfile) > 512 {
+			if !npmName.MatchString(f.Package) || !validRelPath(f.Lockfile) {
 				continue
 			}
 		default:
@@ -325,6 +329,50 @@ func anyMajor(pkgs []Package) bool {
 		}
 	}
 	return false
+}
+
+// validRelPath is a path inside the repository: relative, no "." or
+// ".." segments.
+func validRelPath(p string) bool {
+	if len(p) > 512 || !relPathRe.MatchString(p) {
+		return false
+	}
+	for seg := range strings.SplitSeq(p, "/") {
+		if seg == "." || seg == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+// relLockfile is a server path inside the site (sitePath) as a path
+// inside the repository; ok is false for anything else.
+func relLockfile(lockfile, sitePath string) (string, bool) {
+	if !pathRe.MatchString(lockfile) || len(lockfile) > 1024 {
+		return "", false
+	}
+	rel, ok := strings.CutPrefix(lockfile, strings.TrimSuffix(sitePath, "/")+"/")
+	if !ok || !validRelPath(rel) {
+		return "", false
+	}
+	return rel, true
+}
+
+// relFindings is fs with each npm lock file made a path inside the
+// repository; findings whose lock file isn't inside the site go.
+func relFindings(fs []Finding, sitePath string) []Finding {
+	out := make([]Finding, 0, len(fs))
+	for _, f := range fs {
+		if f.Lockfile != "" {
+			rel, ok := relLockfile(f.Lockfile, sitePath)
+			if !ok {
+				continue
+			}
+			f.Lockfile = rel
+		}
+		out = append(out, f)
+	}
+	return out
 }
 
 func validVersion(v string) bool {
@@ -401,6 +449,17 @@ func Build(agent Agent, req Request) (Message, error) {
 	if agent.IsAmp() && !ProjectIDRe.MatchString(req.AmpProject.ID) {
 		return Message{}, ErrNoProject
 	}
+	// npm lock files as the repository has them, each site's from its
+	// own path.
+	req.Findings = relFindings(req.Findings, req.SitePath)
+	if len(req.Sites) > 0 {
+		sites := make([]Site, len(req.Sites))
+		for i, s := range req.Sites {
+			s.Findings = relFindings(s.Findings, s.SitePath)
+			sites[i] = s
+		}
+		req.Sites = sites
+	}
 	pkgs := Packages(req.Findings)
 	if len(pkgs) == 0 {
 		return Message{}, errors.New("handoff: no fixable Composer or npm findings")
@@ -415,14 +474,13 @@ func Build(agent Agent, req Request) (Message, error) {
 	}
 	data := Data{Heimdall: req.Version, RequestID: req.RequestID, Org: req.Org, Host: req.Host, Site: req.Site,
 		SitePath: req.SitePath, Repo: repo, Sites: sites, Target: target, RequestedBy: DisplayName(req.RequestedBy), Link: req.Link}
-	file, err := buildFile(data, req, agent.IsAmp())
+	fd, file, err := buildFile(data, req, agent.IsAmp())
 	if err != nil {
 		return Message{}, err
 	}
 	name := "heimdall-handoff-" + req.RequestID + ".json"
 	if agent.IsAmp() {
-		return ampMessage(pkgs, file, name, proseFacts{repo: RepoShort(*repo), requestID: req.RequestID, composer: composer, npm: npm,
-			major: anyMajor(pkgs), target: target, sites: sites, listed: pkgs}, req.AmpProject, req.AmpPersonal), nil
+		return ampMessage(len(pkgs), fd, file, name, RepoShort(*repo), req.AmpProject, req.AmpPersonal), nil
 	}
 	// The text lists as many packages as fit Discord's limit (the most
 	// urgent can't be told apart here, so it's the end of the sorted list
@@ -616,7 +674,7 @@ func fileSteps(mode string, amp bool) []string {
 
 // buildFile makes the attached file: every package (no advisory limit),
 // each advisory once, and the site's facts, all validated.
-func buildFile(d Data, req Request, amp bool) ([]byte, error) {
+func buildFile(d Data, req Request, amp bool) (FileData, []byte, error) {
 	d.Packages = packages(req.Findings, 0)
 	d.OmittedPackages = 0
 	d.Command = ComposerCommand(d.Packages)
@@ -668,10 +726,10 @@ func buildFile(d Data, req Request, amp bool) ([]byte, error) {
 	enc := json.NewEncoder(&buf)
 	enc.SetIndent("", "  ")
 	if err := enc.Encode(f); err != nil {
-		return nil, err
+		return FileData{}, nil, err
 	}
 	s := strings.ReplaceAll(buf.String(), "@", jsonEscapeAt)
-	return []byte(strings.ReplaceAll(s, "`", jsonEscapeTick)), nil
+	return f, []byte(strings.ReplaceAll(s, "`", jsonEscapeTick)), nil
 }
 
 var sevRank = map[string]int{"critical": 4, "high": 3, "medium": 2, "low": 1}
