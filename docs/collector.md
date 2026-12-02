@@ -403,6 +403,34 @@ sudo heimdall-collect upgrade v0.4.12  # or a release you choose
 ```
 It runs as root (it replaces `/usr/local/bin/heimdall-collect`), reads the hub URL, token path and site settings from `collect.env` without executing it, asks the hub for its release with the server's token, downloads that release's `install.sh` from GitHub and checks it against `SHA256SUMS` before running it. Nothing runs automatically: like the hub, the collector never updates itself.
 
+### What an old collector leaves out
+
+Most features need a collector at least as new as the release that added them. Until a server's collector is upgraded, the hub is blind to those features there, and says so instead of showing them as fine:
+
+- **Dashboard and /crypto:** a "blind spots" banner names how many hosts run an older collector, what each feature they lack would show, and which hosts (folded). It has a **Propose collector upgrade** button per org when the change-management tool takes `collector.upgrade` (`collector_upgrade_action`) and you may propose changes; otherwise it gives the command. /crypto counts only the features it uses.
+- **Host page:** "Blind until the collector is upgraded" lists what that host's collector doesn't report.
+- **Crypto issues:** a verdict an old collector leaves untested ("not tested", or SSH "unknown") carries a **collector 0.5.53 needed** pill, and `needs_collector` over MCP.
+- **MCP:** the `host` tool's `host.collector` has `version`, `behind` and `missing_features` (each with `key`, `name`, `since` and `blind`).
+
+| Feature | Collector | Without it |
+|---|---|---|
+| TLS acceptance tests and SSH host key files | 0.5.53 | nginx's TLS 1.0/1.1, 3DES and RSA key exchange read "not tested"; which host key files sshd loads |
+| Cryptographic inventory | 0.5.52 | no SSH or TLS algorithms, host keys or certificates on /crypto |
+| SSH login key types | 0.5.52, with the login watch on | which SSH key types people log in with |
+| Node.js per site | 0.5.51 | every Node.js binary, and which each site runs |
+| Disabled vhosts | 0.5.46 | retired sites look live |
+| Live patching | 0.5.45 | kernel CVEs an applied live patch fixes |
+| apt list freshness and every PHP-FPM | 0.5.45 | stale apt lists; PHP-FPM versions beyond the first |
+| nginx exposure | 0.5.36 | whether nginx's advisories are reachable |
+| Package origins | 0.5.36 | third-party packages |
+| App tripwires | 0.5.34 | apps' tripwire reports |
+| Release-upgrade leftovers | 0.5.26 | what an in-place release upgrade left |
+| Tailnet and agents | 0.5.5 | the host list's tailnet and agent columns |
+| SSH settings | 0.4.54 | sshd's settings and whether the internet reaches SSH |
+| Unused PHP | 0.4.48 | which PHP versions nothing uses |
+
+The Windows collector has none of these, so a Windows host never lacks them. `sudo heimdall-collect upgrade` keeps the server's settings and reinstalls the login watch where it's on.
+
 ## Moving to a new hub address
 
 To rename the hub's ingest hostname (say `ingest.example.com` to `new-ingest.example.com`):

@@ -1524,3 +1524,11 @@ abbr.qv { text-decoration: none; font-size: 11px; font-weight: 700; padding: 0 4
 a.proposed { opacity: .6; }
 a.proposed:hover, a.proposed:focus-visible { opacity: 1; }
 .change-pill { margin-left: 6px; white-space: nowrap; text-decoration: none; }
+/* Collector blind spots (collectorgap.go): hosts whose collector is too old
+   to report some of what the hub shows. */
+.collector-gap-banner, .collector-gap { border-left: 4px solid var(--med-fg); margin-bottom: 1rem; }
+.collector-gap-banner h2 { font-size: 1rem; margin: 0 0 .25rem; }
+.collector-gap-banner ul, .collector-gap ul { margin: .25rem 0 .5rem 1.25rem; padding: 0; }
+.collector-gap-banner li, .collector-gap li { margin: .15rem 0; }
+.collector-gap-banner .gap-propose { margin: .5rem 0 0; }
+.needs-collector { white-space: nowrap; }

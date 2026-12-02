@@ -349,6 +349,9 @@ type dashBody struct {
 	// Cards are the phone layout's attention cards, most urgent first
 	// (phone.go); none means all clear.
 	Cards []homeCard
+	// CollectorGap: hosts whose collector is too old to report some of
+	// what the hub shows (collectorgap.go); nil when none.
+	CollectorGap *collectorGap
 }
 
 // tile is one dashboard number. Every tile links to where it's acted on;
@@ -546,6 +549,14 @@ func (s *server) dashboard(w http.ResponseWriter, r *http.Request, v *auth.Viewe
 			body.MoreAttn++
 		}
 	}
+
+	var reportedHosts []report.Host
+	for _, h := range fleet {
+		if h.Reported {
+			reportedHosts = append(reportedHosts, h.R)
+		}
+	}
+	body.CollectorGap = newCollectorGap(s.cfg.ChangeLink, reportedHosts, orgIDs(orgs), nil, v.Scope.CanOperate)
 
 	body.EOL, body.NextEOL = eolGroups(fleet)
 	if len(body.EOL) > 6 {

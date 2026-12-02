@@ -116,7 +116,8 @@ func (s *Server) registerTools() {
 			"hybrid, post_quantum and quantum_vulnerable, and leftover (a host key file sshd doesn't load), refused (an nginx setting OpenSSL turns away) or inferred (an OpenSSH default for its version); " +
 			"weak items, the first post-quantum SSH key exchange (ssh_pq), ssh_known (false: unknown, not fine), how many TLS names negotiated a post-quantum group, " +
 			"tls_accept (whether nginx accepted TLS 1.0, TLS 1.1, 3DES or RSA key exchange), and issues (what to do, worst first: key, verdict accepted/fixnow/configured/unknown/leftover/refused/plan, detail, fix lines); " +
-			"null before collector 0.5.52), " +
+			"null before collector 0.5.52; an issue an older collector leaves untested has needs_collector, the version that would settle it), " +
+			"host.collector (version, behind: upgrading it would change it, and missing_features: what Heimdall can't see on this host until its collector is upgraded, each with key, name, since and blind), " +
 			"proposals (this host's change proposals reported by a change-management tool, newest first: id, action, operations, state, in_flight, auto, url, detail, at, first_at, hosts) and proposal_in_flight, " +
 			"and its machine ID hash. Name it by hostname, or by machine (the hex SHA-256 of \"heimdall-machine:\" and /etc/machine-id).",
 		schema: obj(map[string]any{"host": str("Hostname"), "machine": str("Machine ID hash, instead of host"), "org": orgArg}),
