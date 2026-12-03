@@ -29,6 +29,34 @@ type SurfaceSettings struct {
 	CertState, CertNote      string
 	CertExpires              time.Time // zero: none found (or not read)
 	CertAt                   time.Time
+	EdgeCrypto
+}
+
+// EdgeCrypto is a zone's crypto posture beyond SSL mode and minimum TLS
+// (migration 0063): "" for anything never read.
+type EdgeCrypto struct {
+	TLS13       string   `json:"tls13,omitempty"`       // on, off, zrt (0-RTT)
+	OriginPQ    string   `json:"origin_pq,omitempty"`   // origin_pqe: preferred, supported, off
+	DNSSEC      string   `json:"dnssec,omitempty"`      // active, pending, disabled, pending-disabled, error
+	DNSSECState string   `json:"dnssec_read,omitempty"` // ok, permission, error: how the last read went
+	CertKeys    []string `json:"cert_keys,omitempty"`   // the active edge certificates' key types: ECDSA, RSA
+}
+
+// SetSurfaceEdgeCrypto stores a sync's read of a zone's crypto posture.
+// A value left "" (or no CertKeys) wasn't read this time, so the last
+// good one stays; DNSSECState is always stored.
+func (s *Store) SetSurfaceEdgeCrypto(ctx context.Context, zoneID string, e EdgeCrypto) error {
+	_, err := s.db.ExecContext(ctx, `
+		INSERT INTO surface_zone_settings (zone_id, tls13, origin_pqe, dnssec, dnssec_state, cert_keys)
+		SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE EXISTS (SELECT 1 FROM cloudflare_zones WHERE id = ?1)
+		ON CONFLICT (zone_id) DO UPDATE SET
+			tls13 = CASE WHEN excluded.tls13 = '' THEN tls13 ELSE excluded.tls13 END,
+			origin_pqe = CASE WHEN excluded.origin_pqe = '' THEN origin_pqe ELSE excluded.origin_pqe END,
+			dnssec = CASE WHEN excluded.dnssec = '' THEN dnssec ELSE excluded.dnssec END,
+			dnssec_state = excluded.dnssec_state,
+			cert_keys = CASE WHEN excluded.cert_keys = '' THEN cert_keys ELSE excluded.cert_keys END`,
+		zoneID, e.TLS13, e.OriginPQ, e.DNSSEC, e.DNSSECState, strings.Join(e.CertKeys, ","))
+	return err
 }
 
 // SetSurfaceSettings stores a zone's settings read. Unless the state is
@@ -75,7 +103,8 @@ func (s *Store) SetSurfaceCert(ctx context.Context, zoneID, state, note string, 
 // SurfaceSettingsAll returns every zone's stored settings by zone ID.
 func (s *Store) SurfaceSettingsAll(ctx context.Context) (map[string]SurfaceSettings, error) {
 	rows, err := s.rd.QueryContext(ctx, `
-		SELECT zone_id, state, note, ssl, always_https, min_tls, at, cert_state, cert_note, cert_expires, cert_at
+		SELECT zone_id, state, note, ssl, always_https, min_tls, at, cert_state, cert_note, cert_expires, cert_at,
+			tls13, origin_pqe, dnssec, dnssec_state, cert_keys
 		FROM surface_zone_settings`)
 	if err != nil {
 		return nil, err
@@ -83,10 +112,14 @@ func (s *Store) SurfaceSettingsAll(ctx context.Context) (map[string]SurfaceSetti
 	defer rows.Close()
 	out := map[string]SurfaceSettings{}
 	for rows.Next() {
-		var id, at, exp, certAt string
+		var id, at, exp, certAt, keys string
 		var z SurfaceSettings
-		if err := rows.Scan(&id, &z.State, &z.Note, &z.SSL, &z.AlwaysHTTPS, &z.MinTLS, &at, &z.CertState, &z.CertNote, &exp, &certAt); err != nil {
+		if err := rows.Scan(&id, &z.State, &z.Note, &z.SSL, &z.AlwaysHTTPS, &z.MinTLS, &at, &z.CertState, &z.CertNote, &exp, &certAt,
+			&z.TLS13, &z.OriginPQ, &z.DNSSEC, &z.DNSSECState, &keys); err != nil {
 			return nil, err
+		}
+		if keys != "" {
+			z.CertKeys = strings.Split(keys, ",")
 		}
 		z.At, z.CertExpires, z.CertAt = parseTime(at), parseTime(exp), parseTime(certAt)
 		out[id] = z

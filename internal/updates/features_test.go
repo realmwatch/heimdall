@@ -32,14 +32,17 @@ func TestMissingFeatures(t *testing.T) {
 		}
 		return out
 	}
-	if got := keys("0.5.51"); len(got) != 3 || got[0] != FeatureTLSProbes || got[1] != FeatureCrypto || got[2] != FeatureLoginKeys {
+	if got := keys("0.5.51"); len(got) != 4 || got[0] != FeatureTLSTraffic || got[1] != FeatureTLSProbes || got[2] != FeatureCrypto || got[3] != FeatureLoginKeys {
 		t.Errorf("0.5.51 lacks %v", got)
 	}
-	if got := keys("v0.5.52"); len(got) != 1 || got[0] != FeatureTLSProbes {
+	if got := keys("v0.5.52"); len(got) != 2 || got[1] != FeatureTLSProbes {
 		t.Errorf("v0.5.52 lacks %v", got)
 	}
-	if got := keys("0.5.53"); got != nil {
+	if got := keys("0.5.53"); len(got) != 1 || got[0] != FeatureTLSTraffic {
 		t.Errorf("0.5.53 lacks %v", got)
+	}
+	if got := keys("0.5.57"); got != nil {
+		t.Errorf("0.5.57 lacks %v", got)
 	}
 	if len(keys("0.4.40")) != len(CollectorFeatures) {
 		t.Error("a very old collector should lack everything")

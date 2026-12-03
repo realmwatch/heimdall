@@ -26,7 +26,7 @@ Heimdall never writes anything to Cloudflare with this token (only [bans](bans.m
    | Zone > DNS > Read | DNS records |
    | Zone > Analytics > Read | security events, web offenders and request totals (GraphQL Analytics API) |
    | Account > Radar > Read | network names for unknown addresses (only with `radar = true`) |
-   | Zone > Zone Settings > Read | optional: SSL/TLS mode, Always Use HTTPS and minimum TLS on the [attack surface](surface.md) |
+   | Zone > Zone Settings > Read | optional: SSL/TLS mode, Always Use HTTPS and minimum TLS on the [attack surface](surface.md); TLS 1.3 and post-quantum to the origin on [Crypto](crypto.md#edge-cloudflare) |
    | Zone > SSL and Certificates > Read | optional: edge certificate expiry on the [attack surface](surface.md) |
    | Account > Account Filter Lists > Read | optional: IP labels from your account's [IP lists](#ip-lists) |
 

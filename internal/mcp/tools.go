@@ -277,7 +277,8 @@ func (s *Server) registerTools() {
 			return map[string]any{"hosts": hosts, "packages": first(rows, maxItems), "total": len(rows), "truncated": len(rows) > maxItems}, nil
 		},
 	})
-	s.registerThreatTools() // threats.go
+	s.registerThreatTools()      // threats.go
+	s.registerCryptoFleetTools() // cryptofleet.go
 }
 
 // hostArg resolves a tool's host or machine argument to a host the caller
