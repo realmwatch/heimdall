@@ -50,10 +50,14 @@ cat >"$t/bin/openssl" <<'EOF'
 #!/bin/sh
 case $1 in
 version) echo 'OpenSSL 3.0.13 30 Jan 2024 (Library: OpenSSL 3.0.13 30 Jan 2024)' ;;
+pkey)
+	printf 'Public-Key: (4096 bit)\nModulus:\n    00:c3\n'
+	;;
 s_client)
-	name= probe=
+	name= probe= conn=
 	while [ $# -gt 0 ]; do
 		[ "$1" = -servername ] && name=$2
+		[ "$1" = -connect ] && conn=$2
 		case $1 in -tls1 | -tls1_1) probe=$1 ;; DES-CBC3-SHA*) probe=3des ;; AES128-GCM-SHA256*) probe=rsakex ;; esac
 		shift
 	done
@@ -64,6 +68,13 @@ s_client)
 	-tls1_1) printf 'error:0A0000BF:SSL routines::no protocols available\n'; exit 1 ;;
 	3des) printf 'CONNECTED(00000003)\nerror:0A000410:SSL routines::sslv3 alert handshake failure\nNew, (NONE), Cipher is (NONE)\n'; exit 1 ;;
 	rsakex) printf 'CONNECTED(00000003)\n---\nNew, TLSv1.2, Cipher is AES128-GCM-SHA256\n'; exit 0 ;;
+	esac
+	# Postfix on 25, through STARTTLS.
+	case $conn in *:25)
+		printf 'Server certificate\n-----BEGIN CERTIFICATE-----\nRSA\n-----END CERTIFICATE-----\n'
+		printf 'Server Temp Key: X25519, 253 bits\n---\nNew, TLSv1.3, Cipher is TLS_AES_256_GCM_SHA384\n'
+		exit 0
+		;;
 	esac
 	case $name in
 	example.com)
@@ -113,7 +124,8 @@ run() {
 	env HEIMDALL_ALLOW_ROOT=1 HEIMDALL_ENV_FILE="$t/missing.env" HEIMDALL_SITES= \
 		HEIMDALL_NGINX_DIR="$n" HEIMDALL_NGINX_CONF="$n/nginx.conf" HEIMDALL_SSH_DIR="$t/ssh" HEIMDALL_SSH_KEYGEN="$t/bin/ssh-keygen" \
 		HEIMDALL_SSHD="$t/bin/sshd" HEIMDALL_SSH="$t/bin/ssh" HEIMDALL_SSHD_CONFIG="$t/missing_config" HEIMDALL_LOGIN_COUNTS="$t/counts" \
-		HEIMDALL_PROC_NET="$t/net" HEIMDALL_OPENSSL="$t/bin/openssl" "$@" $sh "$collect" --crypto
+		HEIMDALL_PROC_NET="$t/net" HEIMDALL_OPENSSL="$t/bin/openssl" HEIMDALL_APT_DIR="$t/missing" HEIMDALL_LE_DIR="$t/missing" \
+		HEIMDALL_VPN_ETC="$t/missing" HEIMDALL_IP="$t/missing" HEIMDALL_TAILSCALE="$t/missing" "$@" $sh "$collect" --crypto
 }
 
 got=$(run)
@@ -136,6 +148,43 @@ want="$want tlsaccept=tls1:0,tls1_1:-,3des:0,rsakex:1"
 got  $got
 want $want"
 printf 'ok   crypto: host keys, sshd -G, logins, nginx settings, TLS per name (%s)\n' "$sh"
+
+# 0.5.57's additions: Postfix on 25 through STARTTLS, a WireGuard
+# interface, Tailscale, strongSwan and OpenVPN configs, certbot's
+# lineages, apt's keyrings and a Passport public key.
+printf '   2: 00000000:0019 00000000:0000 0A\n' >>"$t/net/tcp"
+printf '#!/bin/sh\necho "5: wg0: <POINTOPOINT,NOARP,UP,LOWER_UP> mtu 1420"\n' >"$t/bin/ip"
+printf '#!/bin/sh\nprintf "1.78.1\\n  tailscale commit: abc\\n"\n' >"$t/bin/tailscale"
+cat >"$t/bin/gpg" <<'EOF'
+#!/bin/sh
+for f; do :; done
+case $f in
+*vendor.gpg) printf 'pub:-:4096:1:ABCDEF0123456789:1600000000:::-:::scESC::::::23::0:\nsub:-:4096:1:1111:1600000000::::::e::::::23:\n' ;;
+*extra.gpg) printf 'pub:-:255:22:FEDCBA9876543210:1700000000:::-:::scESC:::::ed25519:::0:\n' ;;
+esac
+EOF
+chmod +x "$t/bin/ip" "$t/bin/tailscale" "$t/bin/gpg"
+mkdir -p "$t/vpn/openvpn/server" "$t/le/renewal" "$t/apt/trusted.gpg.d" "$t/apt/sources.list.d" "$t/keyrings" "$t/www/app/storage"
+printf 'config setup\nconn %%default\n  keyexchange=ikev2\nconn site\n  ike=aes256-sha256-modp2048!\n  esp = aes256gcm16-ecp384\n' >"$t/vpn/ipsec.conf"
+printf 'dev tun\ncipher AES-256-CBC\ndata-ciphers AES-256-GCM:CHACHA20-POLY1305\ntls-version-min 1.2\n' >"$t/vpn/openvpn/server/s.conf"
+printf 'version = 2.9.0\narchive_dir = /etc/letsencrypt/archive/example.com\n[renewalparams]\nauthenticator = webroot\n[[webroot_map]]\nexample.com = /var/www/app\nwww.example.com = /var/www/app\n' >"$t/le/renewal/example.com.conf"
+printf 'key_type = ecdsa\n[renewalparams]\n' >"$t/le/renewal/ec.example.org.conf"
+: >"$t/apt/trusted.gpg.d/vendor.gpg"
+: >"$t/keyrings/extra.gpg"
+printf 'Types: deb\nURIs: https://repo.example.com/\nSigned-By: %s/keyrings/extra.gpg\n' "$t" >"$t/apt/sources.list.d/x.sources"
+echo 'PUBLIC' >"$t/www/app/storage/oauth-public.key"
+echo 'PRIVATE' >"$t/www/app/storage/oauth-private.key"
+got=$(run HEIMDALL_IP="$t/bin/ip" HEIMDALL_TAILSCALE="$t/bin/tailscale" HEIMDALL_VPN_ETC="$t/vpn" HEIMDALL_LE_DIR="$t/le" \
+	HEIMDALL_APT_DIR="$t/apt" HEIMDALL_GPG="$t/bin/gpg")
+want="tlsaccept=tls1:0,tls1_1:-,3des:0,rsakex:1 svc=25|smtp|TLSv1.3|TLS_AES_256_GCM_SHA384|X25519|RSA:2048|sha256WithRSAEncryption|-"
+want="$want vpn=wireguard|-|1|- vpn=tailscale|1.78.1|1|- vpn=ipsec|-|1|aes256-sha256-modp2048,aes256gcm16-ecp384"
+want="$want vpn=openvpn|-|1|AES-256-CBC,AES-256-GCM,CHACHA20-POLY1305,TLSv1.2"
+want="$want certbot=ec.example.org|ecdsa|- certbot=example.com|-|example.com,www.example.com"
+want="$want aptkey=vendor.gpg|RSA:4096 aptkey=extra.gpg|ED25519:255 appkey=$t/www/app|passport|RSA:4096"
+case $got in *" $want") ;; *) fail "0.5.57 parts:
+got  $got
+want ...$want" ;; esac
+printf 'ok   crypto: TLS services, VPNs, certbot, apt keys, Passport key (%s)\n' "$sh"
 
 # Without sshd -G: sshd_config's own lines outside Match blocks, "-" for
 # the rest. Without the login watch: no loginkeys. Nothing on 443: no TLS.

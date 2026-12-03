@@ -341,6 +341,10 @@ func Build(ctx context.Context, st *store.Store, f Filter, now time.Time) (*Repo
 	if err != nil {
 		return nil, err
 	}
+	policies, err := st.CryptoPolicies(ctx)
+	if err != nil {
+		return nil, err
+	}
 	kept, err := st.KeptPackagesAll(ctx)
 	if err != nil {
 		return nil, err
@@ -511,16 +515,18 @@ func Build(ctx context.Context, st *store.Store, f Filter, now time.Time) (*Repo
 			return nil, err
 		}
 		if c, ok := cryptos[h.ID]; ok {
-			ssh, nginx := "", ""
+			pk := cryptoinv.Packages{OSID: inv.OSID, OSVersion: inv.OSVersion, Policy: policies[h.OrgID]}
 			for _, p := range inv.Packages {
 				switch {
 				case p.Name == "openssh-server":
-					ssh = p.Version
-				case p.Name == "nginx" || nginx == "" && slices.Contains([]string{"nginx-core", "nginx-full", "nginx-light", "nginx-extras", "nginx-common"}, p.Name):
-					nginx = p.Version
+					pk.SSH = p.Version
+				case p.Name == "nginx" || pk.Nginx == "" && slices.Contains([]string{"nginx-core", "nginx-full", "nginx-light", "nginx-extras", "nginx-common"}, p.Name):
+					pk.Nginx = p.Version
+				case p.Name == "libssl3" || p.Name == "libssl3t64" || pk.LibSSL == "" && strings.HasPrefix(p.Name, "libssl1"):
+					pk.LibSSL = p.Version
 				}
 			}
-			host.Crypto = cryptoinv.AnalyzeHost(c, cryptoinv.Packages{SSH: ssh, Nginx: nginx})
+			host.Crypto = cryptoinv.AnalyzeHost(c, pk)
 		}
 		host.Collector = collectorState(sum.CollectorVersion, findings.PackageManager(inv) == "windows")
 		markCollectorNeeds(host.Crypto, host.Collector)

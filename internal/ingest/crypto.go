@@ -26,6 +26,9 @@ import (
 //	  nginxtls=protocols:<a>,<b>;curves:<a>,<b>;ciphers:<a>,<b>
 //	  sshhostkeys=<file>,...|- sshver=<9.6p1> openssl=<3.0.13>
 //	  tlsaccept=tls1:<1|0|->,tls1_1:...,3des:...,rsakex:...
+//	  svc=<port>|<kind>|<proto>|<cipher>|<group>|<TYPE>:<bits>|<sigalg>|<notAfter> ...
+//	  vpn=<kind>|<version>|<count>|<alg>,... certbot=<name>|<key type>|<domain>,...
+//	  aptkey=<file>|<TYPE>:<bits> ... appkey=<root>|passport|<TYPE>:<bits> ...
 //
 // Every hub ignores names it doesn't know, so new ones can be added
 // without breaking older hubs; tls= keeps its seven parts for the same
@@ -37,13 +40,34 @@ import (
 const CryptoHeader = "X-Heimdall-Crypto"
 
 var (
-	cryptoTypeRe = regexp.MustCompile(`^[A-Z0-9][A-Z0-9-]{0,23}$`)
-	cryptoAlgRe  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.@_+^-]{0,79}$|^[+^][A-Za-z0-9][A-Za-z0-9.@_-]{0,79}$|^[-!][A-Za-z0-9][A-Za-z0-9.@_-]{0,79}$`)
-	cryptoNameRe = regexp.MustCompile(`^[A-Za-z0-9.-]{1,253}$`)
-	cryptoFileRe = regexp.MustCompile(`^[A-Za-z0-9._@+-]{1,100}$`)
-	sshVerRe     = regexp.MustCompile(`^[0-9]{1,2}\.[0-9]{1,2}(p[0-9]{1,2})?$`)
-	opensslVerRe = regexp.MustCompile(`^[0-9]{1,2}\.[0-9]{1,2}(\.[0-9]{1,3})?[a-z]?$`)
+	cryptoTypeRe   = regexp.MustCompile(`^[A-Z0-9][A-Z0-9-]{0,23}$`)
+	cryptoAlgRe    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.@_+^-]{0,79}$|^[+^][A-Za-z0-9][A-Za-z0-9.@_-]{0,79}$|^[-!][A-Za-z0-9][A-Za-z0-9.@_-]{0,79}$`)
+	cryptoNameRe   = regexp.MustCompile(`^[A-Za-z0-9.-]{1,253}$`)
+	cryptoFileRe   = regexp.MustCompile(`^[A-Za-z0-9._@+-]{1,100}$`)
+	sshVerRe       = regexp.MustCompile(`^[0-9]{1,2}\.[0-9]{1,2}(p[0-9]{1,2})?$`)
+	opensslVerRe   = regexp.MustCompile(`^[0-9]{1,2}\.[0-9]{1,2}(\.[0-9]{1,3})?[a-z]?$`)
+	vpnVerRe       = regexp.MustCompile(`^[0-9]{1,4}(\.[0-9]{1,6}){0,3}$`)
+	keyTypeRe      = regexp.MustCompile(`^[a-z0-9]{2,10}$`)
+	cryptoDomainRe = regexp.MustCompile(`^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$`)
+	appRootRe      = regexp.MustCompile(`^/[A-Za-z0-9._/@+-]{1,250}$`)
+	svcKinds       = []string{"smtp", "submission", "imap", "pop3", "ldap", "postgres", "mysql", "smtps", "imaps", "pop3s", "ldaps", "https-alt"}
 )
+
+// cryptoService parses "<port>|<kind>|" and a tls= value's six parts
+// after the name.
+func cryptoService(v string, now time.Time) (store.CryptoService, bool) {
+	port, rest, ok := strings.Cut(v, "|")
+	kind, rest, ok2 := strings.Cut(rest, "|")
+	n, err := strconv.Atoi(port)
+	if !ok || !ok2 || err != nil || n <= 0 || n > 65535 || !slices.Contains(svcKinds, kind) {
+		return store.CryptoService{}, false
+	}
+	t, ok := cryptoTLS(kind+"|"+rest, now)
+	if !ok {
+		return store.CryptoService{}, false
+	}
+	return store.CryptoService{Port: n, Kind: kind, CryptoTLS: t}, true
+}
 
 // parseCrypto parses a CryptoHeader value; ok is false when it's
 // malformed. now bounds a certificate's expiry.
@@ -120,6 +144,52 @@ func parseCrypto(v string, now time.Time) (c store.HostCrypto, ok bool) {
 			if t, ok := cryptoTLS(val, now); ok && !tlsSeen[t.Name] && len(c.TLS) < store.MaxCryptoTLS {
 				tlsSeen[t.Name] = true
 				c.TLS = append(c.TLS, t)
+			}
+		case "svc":
+			if s, ok := cryptoService(val, now); ok && len(c.Services) < 15 {
+				c.Services = append(c.Services, s)
+			}
+		case "vpn":
+			if p := strings.Split(val, "|"); len(p) == 4 && slices.Contains([]string{"wireguard", "tailscale", "ipsec", "openvpn"}, p[0]) && len(c.VPNs) < 10 {
+				vpn := store.CryptoVPN{Kind: p[0]}
+				if vpnVerRe.MatchString(p[1]) {
+					vpn.Version = p[1]
+				}
+				if n, err := strconv.Atoi(p[2]); err == nil && n > 0 && n < 10000 {
+					vpn.Count = n
+				}
+				if l := cryptoList(p[3], ","); len(l) > 0 {
+					vpn.Algs = l
+				}
+				c.VPNs = append(c.VPNs, vpn)
+			}
+		case "certbot":
+			p := strings.Split(val, "|")
+			if len(p) != 3 || !cryptoFileRe.MatchString(p[0]) || len(c.Certbot) >= 25 {
+				continue
+			}
+			cb := store.CryptoCertbot{Name: p[0]}
+			if keyTypeRe.MatchString(p[1]) {
+				cb.KeyType = p[1]
+			}
+			for _, d := range strings.Split(p[2], ",") {
+				if d = strings.ToLower(d); d != "-" && cryptoDomainRe.MatchString(d) && len(cb.Domains) < 10 {
+					cb.Domains = append(cb.Domains, d)
+				}
+			}
+			c.Certbot = append(c.Certbot, cb)
+		case "aptkey":
+			f, k, ok := strings.Cut(val, "|")
+			if key, kok := cryptoKey(k); ok && kok && cryptoFileRe.MatchString(f) && len(c.AptKeys) < 25 {
+				c.AptKeys = append(c.AptKeys, store.CryptoFileKey{File: f, Key: key})
+			}
+		case "appkey":
+			p := strings.Split(val, "|")
+			if len(p) != 3 || p[1] != "passport" || !appRootRe.MatchString(p[0]) || strings.Contains(p[0], "..") || len(c.AppKeys) >= 10 {
+				continue
+			}
+			if key, ok := cryptoKey(p[2]); ok {
+				c.AppKeys = append(c.AppKeys, store.CryptoAppKey{Root: p[0], Kind: p[1], Key: key})
 			}
 		case "nginxtls":
 			for _, part := range strings.Split(val, ";") {

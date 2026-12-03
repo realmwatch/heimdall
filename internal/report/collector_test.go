@@ -14,7 +14,7 @@ func TestCollectorState(t *testing.T) {
 		t.Error("no version: no state")
 	}
 	c := collectorState("0.5.52", false)
-	if c.Version != "0.5.52" || !c.Behind || len(c.MissingFeatures) != 1 || !c.Lacks(updates.FeatureTLSProbes) || c.Lacks(updates.FeatureCrypto) {
+	if c.Version != "0.5.52" || !c.Behind || len(c.MissingFeatures) != 2 || !c.Lacks(updates.FeatureTLSProbes) || c.Lacks(updates.FeatureCrypto) {
 		t.Errorf("0.5.52: %+v", c)
 	}
 	if w := collectorState("0.4.0", true); !w.Behind || len(w.MissingFeatures) != 0 || w.MissingFeatures == nil {

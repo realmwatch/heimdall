@@ -713,14 +713,14 @@ ul.pkg-findings .summary { color: var(--muted); font-size: 12px; margin-top: 2px
 .php-unused .php-ver h3 { margin: 12px 0 4px; font-size: 15px; }
 .php-unused .php-ver h3 .php-remove { margin-left: 8px; }
 .php-unused ol { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
-@media (max-width: 1100px) { .facts.card { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 1100px) { .facts.card { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); } }
 @media (max-width: 760px) { .facts.card { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 440px) { .facts.card { grid-template-columns: minmax(0, 1fr); } }
 /* The host page's summary: three equal columns (OS, Packages, Reboot over
    Last report, SSH, Collector). SSH is optional: without it, Collector
    spans the rest of its row, and with two columns an odd last fact spans
    the row, so no cell sits alone. */
-.facts.card.host-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.facts.card.host-facts { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
 /* A pill wider than its column (a long kernel name) wraps inside instead of
    running past the card; shorter ones still move down whole. */
 .host-facts .pill { white-space: normal; overflow-wrap: anywhere; }
@@ -739,7 +739,7 @@ ul.pkg-findings .summary { color: var(--muted); font-size: 12px; margin-top: 2px
 .pkg-row > summary { margin: 0; font-weight: 400; }
 .pkg-name .id { font-weight: 600; }
 /* The site page has six facts: an even 3 x 2. */
-.facts.card.site-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.facts.card.site-facts { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
 @media (max-width: 760px) { .facts.card.site-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 440px) { .facts.card.site-facts { grid-template-columns: minmax(0, 1fr); } }
 .k.cap { text-transform: capitalize; }
@@ -1506,7 +1506,7 @@ details.cmd-alt[open] > summary { margin-bottom: 8px; }
 .crypto-propose { margin: 8px 0 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .crypto-warn { display: inline-block; margin-top: 4px; padding: 4px 8px; border-radius: 6px; background: var(--med-bg); color: var(--med-fg); }
 .crypto-hosts .crypto-fix-host { white-space: nowrap; }
-.crypto-pq-strip { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.crypto-pq-strip { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
 .crypto-pq-strip li { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; }
 .crypto-pq-strip .pq-mark { flex: none; width: 10px; height: 10px; margin-top: 5px; border-radius: 50%; background: var(--unk-fg); }
 .crypto-pq-strip .pq-ok .pq-mark { background: var(--ok-fg); }
@@ -1518,6 +1518,15 @@ details.cmd-alt[open] > summary { margin-bottom: 8px; }
 .crypto-legend { margin: 10px 0; }
 abbr.qv { text-decoration: none; font-size: 11px; font-weight: 700; padding: 0 4px; border-radius: 4px; background: var(--code-bg); color: var(--muted); cursor: help; }
 @media (max-width: 760px) { .crypto-pq-strip { grid-template-columns: 1fr; } }
+.crypto-ready-strip { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.crypto-ready-strip a { display: inline-block; padding: 6px 12px; border: 1px solid var(--border); border-left-width: 4px; border-radius: 8px; text-decoration: none; }
+.crypto-ready-strip .pq-ready a { border-left-color: var(--ok-fg); }
+.crypto-ready-strip .pq-config a, .crypto-ready-strip .pq-plan a { border-left-color: var(--med-fg); }
+.crypto-ready-strip .pq-os_upgrade a { border-left-color: var(--high-fg); }
+.crypto-ready-strip .pq-unknown a { border-left-style: dashed; border-left-color: var(--unk-fg); }
+.crypto-ready-strip a[aria-current] { font-weight: 600; }
+.crypto-policy { margin-top: 8px; }
+.crypto-vpns { margin: 0; padding-left: 18px; }
 
 /* Proposal states on change links (proposals.go): a button whose proposal
    is under way is softened; its pill says where it's at. */

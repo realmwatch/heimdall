@@ -99,7 +99,7 @@ func newCollectorGap(c ChangeLink, hosts []report.Host, ids map[string]int64, ke
 
 // cryptoFeature: the collector features /crypto depends on.
 func cryptoFeature(key string) bool {
-	return key == updates.FeatureCrypto || key == updates.FeatureTLSProbes || key == updates.FeatureLoginKeys
+	return key == updates.FeatureCrypto || key == updates.FeatureTLSProbes || key == updates.FeatureLoginKeys || key == updates.FeaturePQInventory
 }
 
 func trimV(v string) string {

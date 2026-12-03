@@ -59,7 +59,57 @@ type HostCrypto struct {
 	// TLSAccept is whether nginx accepted a handshake offering only
 	// each of TLSAccepts; a probe the collector couldn't run is absent.
 	TLSAccept map[string]bool `json:"tls_accept,omitempty"`
-	SeenAt    time.Time       `json:"-"`
+	// Collector 0.5.57 on: TLS on other ports (mail, databases, LDAP),
+	// VPNs, certbot's lineages, apt's signing keys and apps' public keys.
+	Services []CryptoService `json:"services,omitempty"`
+	VPNs     []CryptoVPN     `json:"vpns,omitempty"`
+	Certbot  []CryptoCertbot `json:"certbot,omitempty"`
+	AptKeys  []CryptoFileKey `json:"apt_keys,omitempty"`
+	AppKeys  []CryptoAppKey  `json:"app_keys,omitempty"`
+	SeenAt   time.Time       `json:"-"`
+}
+
+// CryptoService is a TLS handshake with a service other than nginx's
+// 443: Kind is smtp, submission, imap, pop3, ldap, postgres, mysql
+// (through STARTTLS), smtps, imaps, pop3s, ldaps or https-alt.
+type CryptoService struct {
+	Port int    `json:"port"`
+	Kind string `json:"kind"`
+	CryptoTLS
+}
+
+// CryptoVPN is a VPN on the host: Kind wireguard, tailscale, ipsec or
+// openvpn; Count its interfaces, connections or configs (0 unknown);
+// Algs what its readable config names (strongSwan proposals, OpenVPN
+// ciphers and tls-version-min as TLSv1.2).
+type CryptoVPN struct {
+	Kind    string   `json:"kind"`
+	Version string   `json:"version,omitempty"`
+	Count   int      `json:"count,omitempty"`
+	Algs    []string `json:"algs,omitempty"`
+}
+
+// CryptoCertbot is a certificate lineage certbot renews
+// (/etc/letsencrypt/renewal/<Name>.conf): its key_type ("" unset, which
+// before certbot 2.0 means RSA) and the domains its webroot map names.
+type CryptoCertbot struct {
+	Name    string   `json:"name"`
+	KeyType string   `json:"key_type,omitempty"`
+	Domains []string `json:"domains,omitempty"`
+}
+
+// CryptoFileKey is a public key in a file: an apt keyring's primary key.
+type CryptoFileKey struct {
+	File string    `json:"file"`
+	Key  CryptoKey `json:"key"`
+}
+
+// CryptoAppKey is an app's public key: Kind "passport" (Laravel
+// Passport's storage/oauth-public.key) under the site Root.
+type CryptoAppKey struct {
+	Root string    `json:"root"`
+	Kind string    `json:"kind"`
+	Key  CryptoKey `json:"key"`
 }
 
 // TLSAccepts are the collector's acceptance probes: TLS 1.0, TLS 1.1, a

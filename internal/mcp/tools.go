@@ -115,7 +115,10 @@ func (s *Server) registerTools() {
 			"crypto (the cryptographic inventory: every algorithm its SSH and served TLS use, each with area, where, family, status ok/legacy/weak, " +
 			"hybrid, post_quantum and quantum_vulnerable, and leftover (a host key file sshd doesn't load), refused (an nginx setting OpenSSL turns away) or inferred (an OpenSSH default for its version); " +
 			"weak items, the first post-quantum SSH key exchange (ssh_pq), ssh_known (false: unknown, not fine), how many TLS names negotiated a post-quantum group, " +
-			"tls_accept (whether nginx accepted TLS 1.0, TLS 1.1, 3DES or RSA key exchange), and issues (what to do, worst first: key, verdict accepted/fixnow/configured/unknown/leftover/refused/plan, detail, fix lines); " +
+			"tls_accept (whether nginx accepted TLS 1.0, TLS 1.1, 3DES or RSA key exchange), and issues (what to do, worst first: key, kind, verdict accepted/fixnow/configured/unknown/leftover/refused/plan, detail, fix lines, " +
+			"action and params (the change action that fixes it on this host and its parameters), certbot_cert (an rsa_2048 issue's certbot lineage)); " +
+			"policy (the org's post-quantum policy: practical or cnsa2), pq_readiness (ready, config, os_upgrade, plan or unknown), os_release, upgrade_to and upgrade_path (the next LTS, and every one up to a release that can do post-quantum), " +
+			"vpns (kind, version, count, pq yes/no/unknown, note); items also cover TLS on mail/database/LDAP ports (where is kind:port), VPNs, apt signing keys and apps' public keys (collector 0.5.57 on); " +
 			"null before collector 0.5.52; an issue an older collector leaves untested has needs_collector, the version that would settle it), " +
 			"host.collector (version, behind: upgrading it would change it, and missing_features: what Heimdall can't see on this host until its collector is upgraded, each with key, name, since and blind), " +
 			"proposals (this host's change proposals reported by a change-management tool, and its hand-offs' Amp threads, newest first: id, action, operations, state, in_flight, auto, url, detail, at, first_at, hosts, source tool or amp, pr_url: the pull request an Amp thread opened) and proposal_in_flight, " +

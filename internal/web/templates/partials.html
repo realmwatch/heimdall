@@ -321,15 +321,16 @@ its pending updates are likely incomplete (report.AptStaleAfter). */}}
 </article>{{end}}
 
 {{/* cryptocard: a host's cryptographic inventory (report.Host.Crypto). */}}
-{{define "cryptocard"}}{{$links := .Links}}{{with .C}}<section class="card crypto" id="crypto" aria-labelledby="crypto-h">
-  <div class="section-head"><h2 id="crypto-h">Cryptography{{with .Severity}} <span class="sev sev-{{sev .}}">{{.}}</span>{{end}}</h2><a class="small" href="/crypto">Fleet view</a></div>
-  {{range .Issues}}{{$d := .Def}}<div class="crypto-issue v-{{.Verdict}}" id="crypto-{{.Key}}">
+{{define "cryptocard"}}{{$links := .Links}}{{$cbom := .CBOM}}{{with .C}}<section class="card crypto" id="crypto" aria-labelledby="crypto-h">
+  <div class="section-head"><h2 id="crypto-h">Cryptography{{with .Severity}} <span class="sev sev-{{sev .}}">{{.}}</span>{{end}}</h2><span class="small"><a href="{{$cbom}}" download title="This host's cryptography as a CycloneDX 1.6 CBOM: algorithms, protocols, certificates and public keys, never a key itself">CBOM</a> · <a href="/crypto">Fleet view</a></span></div>
+  <p class="small crypto-pq-state">Post-quantum <span class="pill {{if eq .PQReadiness "ready"}}ok{{else if eq .PQReadiness "unknown"}}muted{{else}}warn{{end}}">{{pqLabel .PQReadiness}}</span> <span class="muted">under the {{if eq .Policy "cnsa2"}}CNSA 2.0{{else}}practical{{end}} policy{{with .OSRelease}} · {{.}}{{end}}{{with .UpgradePath}} · upgrade path {{join . " → "}}{{end}}</span></p>
+  {{range $i, $is := .Issues}}{{$d := .Def}}<div class="crypto-issue v-{{.Verdict}}" id="crypto-{{.Key}}{{if .CertbotCert}}-{{.CertbotCert}}{{end}}">
     <div class="crypto-issue-head">{{template "cryptoverdict" .Verdict}}<h3>{{$d.Title}}</h3></div>
     <p class="small">{{.Detail}}{{with .NeedsCollector}} <a class="pill warn needs-collector" href="#collector-gap" title="This host's collector is too old to test this: upgrade it to settle the verdict">collector {{.}} needed</a>{{end}}</p>
     <p class="small muted">{{$d.Why}}</p>
     {{with .Warning}}<p class="small crypto-warn">{{.}}</p>{{end}}
-    {{with .FixText}}{{template "cryptofix" (dict "ID" (print "hfix-" $d.Key) "Fix" . "Note" $d.FixNote)}}{{end}}
-    {{$l := index $links .Key}}{{with $l.URL}}<p class="crypto-propose"><a class="button change-btn crypto-fix-host" href="{{.}}" target="_blank" rel="noopener noreferrer" title="{{$l.Title}}">{{$l.Label}}</a></p>{{end}}
+    {{with .FixText}}{{template "cryptofix" (dict "ID" (print "hfix-" $d.Key (or (and $is.CertbotCert (print "-" $is.CertbotCert)) "")) "Fix" . "Note" $d.FixNote)}}{{end}}
+    {{$l := index $links $i}}{{with $l.URL}}<p class="crypto-propose"><a class="button change-btn crypto-fix-host" href="{{.}}" target="_blank" rel="noopener noreferrer" title="{{$l.Title}}">{{$l.Label}}</a></p>{{end}}
   </div>{{else}}<p class="small"><span class="pill ok">Nothing to fix</span> Nothing weak is used, and nothing is unknown.</p>{{end}}
   <details class="crypto-details"><summary>What it uses</summary>
   <h3>SSH</h3>
@@ -345,6 +346,15 @@ its pending updates are likely incomplete (report.AptStaleAfter). */}}
   </tbody></table></div>{{else}}<p class="muted small">No handshake: nothing listens on 443, openssl isn't installed, or no site has a name.</p>{{end}}
   {{with .Nginx}}<p class="small">nginx's settings: {{range .}}{{template "cryptoalg" .Algorithm}}{{if .Refused}} <span class="muted small">(OpenSSL refuses it)</span>{{end}} {{end}}</p>{{end}}
   {{if or .OpenSSL .AcceptText}}<p class="small muted">{{with .OpenSSL}}OpenSSL {{.}}. {{end}}{{with .AcceptText}}Probes: {{.}}.{{end}}</p>{{end}}
+  {{with .Services}}<h3>Other TLS services</h3>
+  <div class="scroll"><table class="small crypto-tls crypto-services"><thead><tr><th>Service</th><th>Protocol</th><th>Key exchange</th><th>Cipher</th><th>Certificate key</th><th>Signature</th><th>Expires</th></tr></thead><tbody>
+  {{range .}}<tr><td>{{.Name}}</td><td>{{with .Protocol}}{{template "cryptoalg" .Algorithm}}{{end}}</td><td>{{with .Group}}{{template "cryptoalg" .Algorithm}}{{end}}{{if not .PQ}} <span class="pill muted">no PQ</span>{{end}}</td><td>{{with .Cipher}}{{template "cryptoalg" .Algorithm}}{{end}}</td><td>{{with .Key}}{{template "cryptoalg" .Algorithm}}{{end}}</td><td>{{with .Sig}}{{template "cryptoalg" .Algorithm}}{{end}}</td><td>{{with .Expires}}<span title="{{fullDate .}}">{{date .}}</span>{{end}}</td></tr>{{end}}
+  </tbody></table></div>{{end}}
+  {{with .VPNs}}<h3>VPNs</h3>
+  <ul class="small crypto-vpns">{{range .}}<li><b>{{.Kind}}</b>{{with .Version}} {{.}}{{end}}{{if gt .Count 0}} <span class="muted">×{{.Count}}</span>{{end}} <span class="pill {{if eq .PQ "yes"}}ok{{else if eq .PQ "no"}}warn{{else}}muted{{end}}">{{if eq .PQ "yes"}}post-quantum{{else if eq .PQ "no"}}not post-quantum{{else}}post-quantum unknown{{end}}</span>{{with .Note}} <span class="muted">{{.}}</span>{{end}}</li>{{end}}</ul>{{end}}
+  {{with .Signing}}<h3>Signing keys</h3>
+  <p class="small">{{range .}}{{template "cryptoalg" .Algorithm}} <span class="muted small">{{.Label}} {{.Where}}</span> {{end}}</p>{{end}}
+  {{with .Certbot}}<p class="small muted">certbot renews: {{range $i, $c := .}}{{if $i}}, {{end}}<code>{{$c.Name}}</code>{{with $c.KeyType}} ({{.}}){{end}}{{end}}.</p>{{end}}
   </details>
 </section>{{end}}{{end}}
 

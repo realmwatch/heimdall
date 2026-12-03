@@ -49,8 +49,13 @@ The top of the Crypto page, and of a host's Cryptography card, is a short list o
 | sshd offers weak algorithms | `ssh-rsa`, SHA-1 key exchange, CBC ciphers; the fix is `sshd_config` lines removing exactly those |
 | Old SSH host key files nothing uses | A leftover DSA key file |
 | What sshd offers is unknown | No `sshd -G`, no OpenSSH version: update the collector |
-| RSA-2048 keys | Certificates and host keys to switch to ECDSA/Ed25519 at the next renewal |
+| RSA-2048 keys | Certificates and host keys to switch to ECDSA/Ed25519 at the next renewal; a certificate certbot renews gets its own issue |
 | No post-quantum TLS / SSH | See below |
+| This OS can't do post-quantum key exchange | OpenSSL older than 3.5 or OpenSSH older than 8.5: the next LTS, one step at a time |
+| VPN key exchange isn't post-quantum | Tailscale, WireGuard without preshared keys, IKE or OpenVPN without ML-KEM |
+| A mail, database or LDAP service negotiates weak TLS / isn't post-quantum | Postfix, Dovecot, PostgreSQL, MySQL or LDAP, by a handshake on its port |
+| A signing key is breakable now | A DSA or short RSA apt repository key, or app public key |
+| Post-quantum, but short of CNSA 2.0 | Under the CNSA 2.0 policy only: ML-KEM-768 instead of ML-KEM-1024, AES-128 instead of AES-256 |
 | People log in with weak SSH keys | DSA or short RSA login keys, from the login watch |
 
 Each issue's **verdict** comes from what the server really does, worst first:
@@ -76,12 +81,18 @@ With a [change-management tool](integrations.md) linked (`[change_link] action_u
 | nginx still allows old TLS protocols or ciphers | `nginx.tls_profile`, `profile=intermediate` | Rewrites the old `ssl_protocols`/`ssl_ciphers` wherever they're set (adding `ssl_protocols` where nginx uses its old default) to Mozilla's intermediate profile, reloads, and checks that TLS 1.0, 1.1 and 3DES are refused. Very old clients lose access. | Yes |
 | Old SSH host key files nothing uses (DSA) | `ssh.hostkey_remove`, `type=dsa` | Checks sshd doesn't load the DSA key, then moves its files to a backup folder | Yes |
 | sshd offers weak algorithms (set in `sshd_config`) | `ssh.crypto_defaults`, none | Drops the `sshd_config` lines that turn on algorithms outside OpenSSH's defaults, checks the config and reloads sshd | No: one host at a time |
+| No post-quantum TLS (OpenSSL 3.5 or later, nginx) | `nginx.tls_pq`, `policy=practical` or `cnsa2` | Turns on ML-KEM key exchange in nginx (`practical` goes back to OpenSSL's defaults, which lead with `X25519MLKEM768`; `cnsa2` puts `SecP384r1MLKEM1024` first), checks the config and reloads | Yes |
+| No post-quantum SSH (OpenSSH 8.5 or later) | `ssh.pq_kex`, none | Puts a post-quantum hybrid back at the front of `sshd_config`'s `KexAlgorithms`, keeping the rest, checks the config and reloads sshd | No: one host at a time |
+| This OS can't do post-quantum key exchange (Ubuntu, Debian) | `os.release_upgrade`, `from` and `to` (the next LTS) | **Open the upgrade runbook:** a preview of the release upgrade with a snapshot, checks and rollback notes, worked through by hand. Never automatic | No: one host at a time |
+| RSA-2048 certificate certbot renews | `certbot.key_type`, `cert` (the lineage), `key_type=ecdsa`, `curve=secp256r1` (`secp384r1` under CNSA 2.0) | Reissues that certificate with an ECDSA key, checks nginx's config and reloads | No: one certificate at a time |
 
 A host gets the button only when the action would change something there: `ssh.crypto_defaults` only when `sshd_config` itself sets a weak algorithm (OpenSSH's own defaults are nothing to drop), and `ssh.hostkey_remove` only for a leftover DSA key. When `sshd_config` turns `ssh-rsa` or `ssh-dss` back on, the issue warns that an old client (a deploy tool, a CI runner, an old SSH library) probably needs it: check before proposing. Heimdall can't see which signature algorithm clients use.
 
 The host page's card has one button per issue. On the Crypto page, each host in **Which hosts** has its own, and an action listed in `bulk_actions` also gets **Propose fix for N hosts**: one link per org, `{host}` empty and `{params}` `hosts=web-01,web-02` plus the action's own. Viewers, and hubs without `action_url`, see no buttons.
 
-Each issue has a stable `kind` in the MCP `host` tool's `crypto.issues`, so the tool can check after its next report that a fix cleared it: `tls_old_protocols`, `tls_weak_negotiated`, `ssh_weak_algs`, `ssh_dsa_hostkey`, `ssh_leftover_hostkey` (another weak key file, not DSA), `ssh_unknown`, `rsa_2048`, `tls_no_pq`, `ssh_no_pq` and `ssh_weak_login_keys`. An issue a button fixes also has its `action`, and a `warning` when there's something to check first.
+Each issue has a stable `kind` in the MCP `host` tool's `crypto.issues`, so the tool can check after its next report that a fix cleared it: `tls_old_protocols`, `tls_weak_negotiated`, `ssh_weak_algs`, `ssh_dsa_hostkey`, `ssh_leftover_hostkey` (another weak key file, not DSA), `ssh_unknown`, `rsa_2048`, `tls_no_pq`, `ssh_no_pq`, `ssh_weak_login_keys`, `pq_os_too_old`, `vpn_no_pq`, `service_tls_weak`, `service_tls_no_pq`, `signing_key_weak` and `cnsa2_gap`. An issue a button fixes also has its `action` and `params`, and a `warning` when there's something to check first. An `rsa_2048` issue about a certificate certbot renews has `certbot_cert`, its lineage: there's one such issue per certificate, so the check after a fix is that no `rsa_2048` issue names that lineage any more.
+
+`ssh_no_pq` means OpenSSH is 8.5 or later (which offers a hybrid by default) and `sshd_config`'s `KexAlgorithms` leaves it out; older OpenSSH is `pq_os_too_old` instead. `tls_no_pq` is **can fix now** (with `nginx.tls_pq`) only where OpenSSL is 3.5 or later; with an older one it's **plan for it**, behind `pq_os_too_old`.
 
 With the [Cloudflare integration](cloudflare.md), an issue about site names that Cloudflare proxies says so: visitors see Cloudflare's certificate and get post-quantum TLS at Cloudflare's edge, so what's left is the hop from Cloudflare to the server.
 
@@ -94,23 +105,51 @@ The host page's **Cryptography** card says whether sshd offers a post-quantum ke
 
 Post-quantum signatures (ML-DSA certificates) aren't something public certificate authorities issue yet, so certificates are judged by today's statuses only.
 
+### Policy: practical or CNSA 2.0
+
+Each org has a post-quantum policy, set on the Crypto page by an org admin:
+
+- **Practical** (the default): hybrid key exchange with ML-KEM-768 (`X25519MLKEM768`, `mlkem768x25519-sha256`) or NTRU Prime (`sntrup761x25519-sha512`) counts as done. This is what browsers, Cloudflare and OpenSSH use.
+- **CNSA 2.0:** NSA's suite for national security systems: ML-KEM-1024, ML-DSA-87, AES-256 and SHA-384 or better. Post-quantum key exchange that isn't ML-KEM-1024, and TLS 1.3 negotiating AES-128, raise **Post-quantum, but short of CNSA 2.0** (plan for it), and the fix actions ask for the stronger settings (`nginx.tls_pq policy=cnsa2`, `certbot.key_type curve=secp384r1`). OpenSSH has no ML-KEM-1024 key exchange yet.
+
+### Readiness and the OS upgrade path
+
+Each host is **ready** (every key exchange it uses is post-quantum), **needs a config change** (its software can; a setting is in the way), **needs an OS upgrade**, **short of CNSA 2.0** or **unknown**. The Crypto page counts hosts in each state; `/crypto?pq=os_upgrade` (or `config`, `plan`, `unknown`, `ready`) lists them, with the upgrade path.
+
+The OS upgrade is one LTS at a time. OpenSSH 8.5 comes with Ubuntu 22.04 and Debian 12; OpenSSL 3.5 with Ubuntu 26.04 and Debian 13. So Ubuntu 22.04 goes to 24.04 and then 26.04 (24.04 still has OpenSSL 3.0, so TLS waits for the second step), 24.04 goes straight to 26.04, and Debian 12 to 13. The runbook's `to` is always the next step.
+
+### VPNs, other TLS services and signing keys
+
+From collector 0.5.57:
+
+- **Other TLS services:** a handshake with each of SMTP (25, 587), IMAP (143), POP3 (110), LDAP (389), PostgreSQL (5432) and MySQL (3306) through STARTTLS, and SMTPS, IMAPS, POP3S, LDAPS and 8443 directly, when something listens there. Same details as nginx's.
+- **VPNs:** WireGuard interfaces (how many: their keys and preshared keys are root's, so whether it's post-quantum is unknown), Tailscale (its version; WireGuard without preshared keys, so not post-quantum), strongSwan's IKE and ESP proposals and OpenVPN's ciphers and TLS settings, from the configs the collector can read. Recorded VPN traffic is the plainest "harvest now, decrypt later" target, so its issue ranks above certificates.
+- **Signing keys:** each apt keyring's primary key (`trusted.gpg`, `trusted.gpg.d`, `/etc/apt/keyrings` and any keyring a source names with `signed-by`, read with `gpg --show-keys`), and each site's Laravel Passport public key (`storage/oauth-public.key`). Their algorithm and size only; private keys are never opened. Breakable ones (DSA, RSA under 2048 bits) raise an issue; the rest are inventory, quantum-vulnerable like every signature in use today.
+- **certbot's certificates:** each lineage in `/etc/letsencrypt/renewal/` (which is readable; the keys aren't), its `key_type` and its webroot domains, so an RSA-2048 certificate certbot renews can be reissued as ECDSA from its issue.
+
+### CBOM export
+
+**Download the CBOM** on the Crypto page (`/crypto/cbom.json`, for the org filtered or every host you can see) and **CBOM** on a host's Cryptography card (`/hosts/{org}/{host}/cbom.json`) export a CycloneDX 1.6 cryptography bill of materials: one `cryptographic-asset` component per algorithm and protocol in use (with its primitive, NIST quantum security level where known, and every host and place it's used as an occurrence), one per certificate served (subject, expiry, key and signature algorithm) and one per public key found (host keys, apt and app keys). Names, sizes and dates only, never a key or certificate.
+
 ## The Crypto page
 
 **Crypto** in the sidebar shows, for the hosts you can see:
 
 - **What to fix:** the issues above, worst first, each with its hosts (folded) and its fix.
-- **Post-quantum readiness,** once: SSH key exchange, TLS key exchange, and certificates and host keys, each ready, not yet, unknown or nothing to do.
+- **Post-quantum readiness by host:** how many hosts are ready, need a config change, need an OS upgrade, fall short of CNSA 2.0 or are unknown (each a link to the list), and the org's policy.
+- **Post-quantum readiness,** once: SSH key exchange, TLS key exchange, VPN key exchange (when any host has a VPN), and certificates and signing keys, each ready, not yet, unknown or nothing to do.
 - **Search** by exact algorithm (`/crypto?alg=RSA-2048`, case-insensitive) or family (`/crypto?family=lattice-cyclotomic`): every host using it, and where (`SSH host key`, `TLS certificate key · example.com`, and whether it's a leftover file, refused or an OpenSSH default). `/crypto?nopq=ssh` and `/crypto?nopq=tls` list the hosts without post-quantum key exchange (hosts whose SSH is unknown aren't in the first).
-- **Every algorithm in use,** folded, grouped by where it's used (SSH keys, what sshd offers, TLS certificates, TLS as negotiated, nginx's settings), weak first, with what it is (a TLS suite's key exchange and cipher, say) and on how many hosts. Filter by status (`/crypto?status=weak`). A **Q** marks quantum-vulnerable algorithms.
+- **Every algorithm in use,** folded, grouped by where it's used (SSH keys, what sshd offers, TLS certificates, TLS as negotiated, nginx's settings, VPNs, signing keys), weak first, with what it is (a TLS suite's key exchange and cipher, say) and on how many hosts. Filter by status (`/crypto?status=weak`). A **Q** marks quantum-vulnerable algorithms.
 - **In the news:** with [threat news](threat-news.md) on, an algorithm whose name or family a live incident mentions (for example "ML-KEM", "Kyber", "RSA-2048" or "SHA-1") gets an **in the news** pill linking to the incident. Bare "RSA" and "DSA" don't count: they'd match every RSA Conference story and every Debian Security Advisory (DSA-1234-1).
 
 The MCP `host` tool returns the same inventory as `crypto`, each item with its area, where it's used, family, status and flags.
 
 ## Limits
 
-- **Only SSH and what nginx serves on 443.** Other TLS servers (mail, databases, other ports), DKIM keys, apt repository signing keys and application keys (JWT, Laravel Passport) aren't inventoried yet.
+- **What's covered:** SSH, what nginx serves on 443, the well-known mail, database and LDAP ports, VPNs, apt signing keys and Laravel Passport keys. DKIM keys, other application keys (JWT secrets, custom signing keys) and other ports aren't inventoried. Older collectors report only SSH and nginx.
+- **The header is capped** at about 6 KB: on a host with many site names, the later parts (other services, VPNs, certbot, apt and app keys) are left out first.
 - **Behind a CDN or load balancer,** visitors see the edge's certificate and key exchange, not the origin's. The inventory is the origin's, from the server itself.
 - **SSH lists without `sshd -G`** are worked out from `sshd_config` and OpenSSH's defaults for its version, which a distro's patches could change. `Match` blocks are skipped.
 - **The acceptance probes** test the first site name only, and only what this server's openssl can offer: a probe it can't run is "not tested".
 - **Login key types need the login watch,** and cover today and yesterday.
-- **RSA-2048 certificates and post-quantum TLS** have no fix button: reissuing certificates is per site, and post-quantum TLS needs a newer OpenSSL, which comes with an OS upgrade.
+- **RSA-2048 certificates** have a fix button only when certbot renews them and one of its lineages names the site (its own name or its webroot map); others (Cloudflare's Origin CA, a bought certificate) are reissued by hand.

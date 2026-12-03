@@ -161,15 +161,15 @@ type hostBody struct {
 	// Proposals are the host's change proposals reported by a
 	// change-management tool, newest first (proposals.go).
 	Proposals      []changeView
-	NginxHTTP2Off  string                    // drafts turning off nginx's HTTP/2 (changelink.go)
-	CryptoLinks    map[string]cryptoHostLink // crypto fix proposals, by issue key (cryptofix.go)
-	NginxRestart   string                    // drafts restarting nginx onto its updated binary
-	NginxSwitch    string                    // drafts moving nginx from the removed ondrej/nginx PPA to nginx.org
-	NginxUpdate    string                    // drafts upgrading nginx to the version that fixes its findings
-	PHPMove        string                    // drafts moving PHP from the deprecated ondrej/php PPA to packages.sury.org
-	PHPPPAFindings int                       // open findings from PHP's own advisories, which wait on that move
-	CollectorKnown bool                      // this hub is a release build, so the comparison means something
-	ShowAll        bool                      // show every finding instead of the first findingsCap
+	NginxHTTP2Off  string           // drafts turning off nginx's HTTP/2 (changelink.go)
+	CryptoLinks    []cryptoHostLink // crypto fix proposals, by issue (cryptofix.go)
+	NginxRestart   string           // drafts restarting nginx onto its updated binary
+	NginxSwitch    string           // drafts moving nginx from the removed ondrej/nginx PPA to nginx.org
+	NginxUpdate    string           // drafts upgrading nginx to the version that fixes its findings
+	PHPMove        string           // drafts moving PHP from the deprecated ondrej/php PPA to packages.sury.org
+	PHPPPAFindings int              // open findings from PHP's own advisories, which wait on that move
+	CollectorKnown bool             // this hub is a release build, so the comparison means something
+	ShowAll        bool             // show every finding instead of the first findingsCap
 	Packages       []store.InventoryPackage
 	Commands       []command
 	Anomalies      []store.AnomalyRow

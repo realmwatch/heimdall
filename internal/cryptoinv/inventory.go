@@ -29,6 +29,9 @@ const (
 	AreaNginxProto   = "nginx-protocol"
 	AreaNginxCurve   = "nginx-curve"
 	AreaNginxCiphers = "nginx-cipher"
+	AreaVPN          = "vpn"
+	AreaAptKey       = "apt-key"
+	AreaAppKey       = "app-key"
 )
 
 // AreaLabels name each area for people.
@@ -38,6 +41,7 @@ var AreaLabels = map[string]string{
 	AreaTLSProtocol: "TLS protocol", AreaTLSCipher: "TLS cipher", AreaTLSGroup: "TLS key exchange",
 	AreaTLSKey: "TLS certificate key", AreaTLSSig: "TLS certificate signature",
 	AreaNginxProto: "nginx ssl_protocols", AreaNginxCurve: "nginx ssl_ecdh_curve", AreaNginxCiphers: "nginx ssl_ciphers",
+	AreaVPN: "VPN", AreaAptKey: "apt signing key", AreaAppKey: "App public key",
 }
 
 var sshAreas = map[string]string{"kex": AreaKex, "ciphers": AreaCipher, "macs": AreaMAC, "hostkeyalgs": AreaHostKeyAlg, "pubkeyalgs": AreaPubKeyAlg}
@@ -139,6 +143,40 @@ type Inventory struct {
 	Logins   []Item   `json:"-"`
 	TLS      []TLSRow `json:"-"`
 	Nginx    []Item   `json:"-"` // notable nginx settings
+
+	// Policy is the org's post-quantum policy (store.CryptoPolicy*).
+	// PQReadiness is the host's post-quantum state under it (PQ*).
+	// OSRelease is "ubuntu 22.04"; UpgradeTo the release a
+	// pq_os_too_old issue's runbook goes to next ("24.04"), and
+	// UpgradePath every release up to one that can ("24.04", "26.04").
+	Policy      string   `json:"policy"`
+	PQReadiness string   `json:"pq_readiness"`
+	OSRelease   string   `json:"os_release,omitempty"`
+	UpgradeTo   string   `json:"upgrade_to,omitempty"`
+	UpgradePath []string `json:"upgrade_path,omitempty"`
+	// Services are TLS services other than nginx's 443 (mail, databases,
+	// LDAP), named "<kind>:<port>"; VPNs the VPNs; Signing the apt and
+	// app public keys (collector 0.5.57 on).
+	Services []TLSRow `json:"-"`
+	VPNs     []VPN    `json:"vpns,omitempty"`
+	Signing  []Item   `json:"-"`
+	// Certbot are certbot's certificate lineages.
+	Certbot []store.CryptoCertbot `json:"-"`
+	nginx   bool                  // nginx is installed or configured
+	osID    string
+	osVer   string
+}
+
+// VPN is a VPN on the host, and whether its key exchange resists a
+// quantum computer: PQ "yes", "no" or "unknown" (WireGuard with a
+// preshared key on every peer does, and the collector can't read the
+// keys to tell).
+type VPN struct {
+	Kind    string `json:"kind"`
+	Version string `json:"version,omitempty"`
+	Count   int    `json:"count,omitempty"`
+	PQ      string `json:"pq"`
+	Note    string `json:"note,omitempty"`
 }
 
 // SSHState is "pq" (sshd offers a post-quantum key exchange), "no-pq"
@@ -156,8 +194,14 @@ func (inv *Inventory) SSHState() string {
 // Packages are the versions of a host's packages that analysis reads,
 // as the package manager reports them ("" not installed or unknown).
 type Packages struct {
-	SSH   string // openssh-server's, for OpenSSH's defaults when the collector didn't report OpenSSH's version
-	Nginx string // nginx's, for its default ssl_protocols
+	SSH    string // openssh-server's, for OpenSSH's defaults when the collector didn't report OpenSSH's version
+	Nginx  string // nginx's, for its default ssl_protocols
+	LibSSL string // libssl3's (or libssl3t64's), for OpenSSL's version when the collector didn't report it
+	// OSID and OSVersion are the OS release ("ubuntu", "22.04"), for the
+	// release that can do post-quantum.
+	OSID, OSVersion string
+	// Policy is the org's post-quantum policy ("" practical).
+	Policy string
 }
 
 // Analyze runs a host's reported state through the catalog. sshPackage
@@ -170,7 +214,17 @@ func Analyze(c store.HostCrypto, sshPackage string) *Inventory {
 // its package versions.
 func AnalyzeHost(c store.HostCrypto, pkgs Packages) *Inventory {
 	sshPackage := pkgs.SSH
-	inv := &Inventory{Items: []Item{}, Weak: []Item{}, Issues: []Issue{}, OpenSSL: c.OpenSSL, TLSAccept: c.TLSAccept}
+	inv := &Inventory{Items: []Item{}, Weak: []Item{}, Issues: []Issue{}, OpenSSL: c.OpenSSL, TLSAccept: c.TLSAccept,
+		Policy: pkgs.Policy, osID: strings.ToLower(pkgs.OSID), osVer: pkgs.OSVersion, Certbot: c.Certbot}
+	if inv.Policy != store.CryptoPolicyCNSA2 {
+		inv.Policy = store.CryptoPolicyPractical
+	}
+	if inv.osID != "" {
+		inv.OSRelease = strings.TrimSpace(inv.osID + " " + inv.osVer)
+	}
+	if inv.OpenSSL == "" {
+		inv.OpenSSL = upstreamVersion(pkgs.LibSSL)
+	}
 	inv.NginxVersion = upstreamVersion(pkgs.Nginx)
 	inv.NginxDefaultProtocols = len(c.NginxProtocols) == 0 && inv.NginxVersion != "" &&
 		(len(c.TLS) > 0 || len(c.NginxCiphers) > 0 || len(c.NginxCurves) > 0)
@@ -294,6 +348,36 @@ func AnalyzeHost(c store.HostCrypto, pkgs Packages) *Inventory {
 		}
 		nginx(AreaNginxCiphers, x)
 	}
+	for _, s := range c.Services {
+		row := TLSRow{Name: fmt.Sprintf("%s:%d", s.Kind, s.Port), NotAfter: s.NotAfter}
+		one := func(area, name string) *Item {
+			if name == "" {
+				return nil
+			}
+			it := *add(Item{Area: area, Where: row.Name, Algorithm: Algorithm{Name: name}})
+			return &it
+		}
+		row.Protocol = one(AreaTLSProtocol, s.Protocol)
+		row.Cipher = one(AreaTLSCipher, s.Cipher)
+		row.Group = one(AreaTLSGroup, s.Group)
+		if s.Key.Type != "" {
+			row.Key = one(AreaTLSKey, KeyName(s.Key.Type, s.Key.Bits))
+		}
+		row.Sig = one(AreaTLSSig, s.SigAlg)
+		inv.Services = append(inv.Services, row)
+	}
+	for _, v := range c.VPNs {
+		inv.VPNs = append(inv.VPNs, vpnOf(v, func(name string) {
+			add(Item{Area: AreaVPN, Where: v.Kind, Algorithm: Algorithm{Name: name}})
+		}))
+	}
+	for _, k := range c.AptKeys {
+		inv.Signing = append(inv.Signing, *add(Item{Area: AreaAptKey, Where: k.File, Algorithm: Algorithm{Name: KeyName(k.Key.Type, k.Key.Bits)}}))
+	}
+	for _, k := range c.AppKeys {
+		inv.Signing = append(inv.Signing, *add(Item{Area: AreaAppKey, Where: k.Root, Algorithm: Algorithm{Name: KeyName(k.Key.Type, k.Key.Bits)}}))
+	}
+	inv.nginx = inv.NginxVersion != "" || len(c.NginxProtocols)+len(c.NginxCurves)+len(c.NginxCiphers) > 0
 	for _, it := range inv.Items {
 		if it.Status == StatusWeak && it.InUse() {
 			inv.Weak = append(inv.Weak, it)
@@ -303,6 +387,7 @@ func AnalyzeHost(c store.HostCrypto, pkgs Packages) *Inventory {
 		inv.Severity = "medium"
 	}
 	inv.Issues = issues(inv)
+	inv.PQReadiness = readiness(inv)
 	return inv
 }
 

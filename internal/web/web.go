@@ -29,6 +29,7 @@ import (
 	"github.com/realmwatch/heimdall/internal/auth"
 	"github.com/realmwatch/heimdall/internal/auth/entra"
 	"github.com/realmwatch/heimdall/internal/bans"
+	"github.com/realmwatch/heimdall/internal/cryptoinv"
 	"github.com/realmwatch/heimdall/internal/feeds/nginx"
 	"github.com/realmwatch/heimdall/internal/feeds/php"
 	"github.com/realmwatch/heimdall/internal/handoff"
@@ -250,7 +251,10 @@ func New(cfg Config, st *store.Store, a Authenticator, search SearchFunc, log *s
 	mux.HandleFunc("POST /anomalies/{id}/{action}", s.requireAuth(s.anomalyAction))
 	mux.HandleFunc("POST /anomalies/bulk", s.requireAuth(s.anomalyBulk))
 	mux.HandleFunc("GET /drift", s.requireAuth(s.withScope(s.driftPage)))
-	mux.HandleFunc("GET /crypto", s.requireAuth(s.withScope(s.cryptoPage))) // crypto inventory (crypto.go)
+	mux.HandleFunc("GET /crypto", s.requireAuth(s.withScope(s.cryptoPage)))           // crypto inventory (crypto.go)
+	mux.HandleFunc("GET /crypto/cbom.json", s.requireAuth(s.withScope(s.cryptoCBOM))) // the inventory as a CBOM (cryptopolicy.go)
+	mux.HandleFunc("POST /crypto/policy", s.requireAuth(s.cryptoPolicySet))           // an org's post-quantum policy
+	mux.HandleFunc("GET /hosts/{org}/{host}/cbom.json", s.requireAuth(s.hostCBOM))
 	mux.HandleFunc("GET /plans", s.requireAuth(s.plansPage))
 	mux.HandleFunc("GET /proposals", s.requireAuth(s.proposalsPage)) // proposal states from a change-management tool (proposals.go)
 	mux.HandleFunc("POST /proposals/tokens", s.requireAuth(s.changeTokenCreate))
@@ -800,6 +804,7 @@ var funcs = template.FuncMap{
 	"join":           strings.Join,
 	"trimV":          trimV,
 	"cryptoURL":      cryptoQuery,
+	"pqLabel":        func(s string) string { return cryptoinv.PQLabels[s] },
 	"collectorFlags": collectorFlags,
 	// findings passes a findings list to the findingsSplit partial along
 	// with whether to show it all, and the URL that shows it all.
