@@ -185,7 +185,8 @@ func BuildPHP(agent Agent, req PHPRequest) (Message, error) {
 	name := "heimdall-php-upgrade-" + req.RequestID + ".json"
 	return Message{
 		Content: prompt, Digest: ampDigest(prompt, file, req.AmpProject, req.AmpPersonal), File: file, FileName: name,
-		Thread: ThreadRequest{Prompt: prompt, Title: "Heimdall PHP " + req.To + " · " + short + " · " + req.RequestID, Project: req.AmpProject.ID},
+		Thread: ThreadRequest{Prompt: prompt, Title: "Heimdall PHP " + req.To + " · " + short + " · " + req.RequestID, Project: req.AmpProject.ID,
+			Labels: Labels(KindPHP, req.RequestID), Kind: KindPHP, RequestID: req.RequestID},
 	}, nil
 }
 

@@ -164,6 +164,7 @@ type changeView struct {
 	Label, Class string
 	Stuck        bool
 	SafeURL      string // URL, only when it's https
+	SafePR       string // an Amp thread's pull request, only when it's https
 }
 
 func newChangeView(c store.Change, now time.Time) changeView {
@@ -171,6 +172,9 @@ func newChangeView(c store.Change, now time.Time) changeView {
 		Stuck: c.InFlight() && now.Sub(c.At) > proposalStuckAfter}
 	if u, err := url.Parse(c.URL); err == nil && u.Scheme == "https" && u.Host != "" {
 		v.SafeURL = c.URL
+	}
+	if u, err := url.Parse(c.PRURL); err == nil && c.IsAmp() && u.Scheme == "https" && u.Host != "" {
+		v.SafePR = c.PRURL
 	}
 	return v
 }

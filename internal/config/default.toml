@@ -221,13 +221,18 @@ url = ""
 # discord_user_id = "123456789012345678"    # the bot's Discord user ID
 # destination     = "discord:agents"        # a stored Discord webhook
 #
-# Or an Amp agent: each hand-off starts a new Amp thread in an orb, with
-# the Amp CLI and a service account's API key (store it with
-# `sudo heimdall agent set-key <name>`). See docs/deployment.md.
+# Or an Amp agent: each hand-off starts a new Amp thread in an orb, through
+# Amp's thread API with a service account's access token (store it with
+# `sudo heimdall agent set-key <name>`); the Amp CLI lists its projects.
+# The hub follows each thread and shows its state and pull request. See
+# docs/deployment.md.
 # [[agents]]
-# name     = "amp"
-# kind     = "amp"
-# amp_path = "/usr/local/bin/amp"           # the default
+# name       = "amp"
+# kind       = "amp"
+# amp_path   = "/usr/local/bin/amp"         # the default
+# transport  = "api"                        # the default; "cli" starts threads with the CLI
+# orb_size   = "a1.medium"                  # api only; omit for the project's default
+# agent_mode = "medium"                     # api only; omit for Amp's default
 #
 # A hand-off uses the agent marked `default = true` (one at most) unless
 # the operator picks another; with none marked, the first amp agent, else

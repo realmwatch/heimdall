@@ -1082,6 +1082,8 @@ type siteBody struct {
 	HandoffNote   string // fixed text after a hand-off
 	HandoffError  bool
 	HandoffThread string // the Amp thread a hand-off started
+	// AmpThreads are the site's newest hand-off threads Heimdall follows.
+	AmpThreads []ampThreadView
 	// PHPUpgradeURL drafts moving the site to a newer PHP (operators only,
 	// ChangeLink.phpUpgradeLink), and PHPNewest is the newest supported one.
 	PHPUpgradeURL, PHPNewest string
@@ -1196,6 +1198,9 @@ func (s *server) sitePage(w http.ResponseWriter, r *http.Request, v *auth.Viewer
 	body.HandoffNote, body.HandoffError = handoffNotices[hn], hn == "failed"
 	if hn == "sent" {
 		body.HandoffThread = handoff.ThreadURL(r.URL.Query().Get("thread"))
+	}
+	if s.canHandoff(v, host.OrgID) || body.CanOperate {
+		body.AmpThreads = s.siteAmpThreads(r.Context(), host.ID, root)
 	}
 	if body.CanOperate && s.cfg.ChangeLink.ActionURL != "" && body.Site.PHPFPM != "" {
 		cycles, err := s.st.EOLCycles(ctx, eol.ProductPHP)

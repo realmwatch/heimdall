@@ -19,8 +19,8 @@
   {{if .Saved}}
   <p><span class="pill ok">saved</span> Saved {{.SavedAt}} · ends <code>…{{.Hint}}</code>{{if .TestedAt}} · <span class="muted small">last tested OK {{.TestedAt}}</span>{{end}}</p>
   {{if .Unreadable}}<p class="alert" role="alert">This key can't be read with the hub's current secrets key (it was replaced), so your hand-offs run as the service account. Remove it and save it again.</p>{{end}}
-  {{if .TestOK}}<p class="notice" role="status">It works: the Amp CLI ran with your key.</p>{{end}}
-  {{with .TestFail}}<div class="alert" role="alert"><p>The test failed. What the Amp CLI said:</p><pre class="handoff-msg">{{.}}</pre></div>{{end}}
+  {{if .TestOK}}<p class="notice" role="status">It works: Amp accepted your key.</p>{{end}}
+  {{with .TestFail}}<div class="alert" role="alert"><p>The test failed. What Amp said:</p><pre class="handoff-msg">{{.}}</pre></div>{{end}}
   <div>
     <form method="post" action="/account/amp/test" class="inline">
       <input type="hidden" name="csrf" value="{{$csrf}}">

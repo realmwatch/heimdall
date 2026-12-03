@@ -157,7 +157,17 @@ type ChangeReport struct {
 	URL        string
 	Detail     string
 	At         time.Time
+	// Source is where the state comes from: ChangeSourceTool ("" too) or
+	// ChangeSourceAmp. A proposal's source never changes.
+	Source string
+	PRURL  string // an Amp thread's pull request, once known
 }
+
+// Proposal sources.
+const (
+	ChangeSourceTool = "tool"
+	ChangeSourceAmp  = "amp"
+)
 
 // RecordChange stores a state report. A report older than the newest one
 // stored for the proposal goes into its history only: the state never goes
@@ -165,6 +175,9 @@ type ChangeReport struct {
 func (s *Store) RecordChange(ctx context.Context, r ChangeReport, now time.Time) (applied bool, err error) {
 	if !slices.Contains(ChangeStates, r.State) || r.ExtID == "" || len(r.HostIDs) == 0 {
 		return false, &ValidationError{"change", "invalid report"}
+	}
+	if r.Source == "" {
+		r.Source = ChangeSourceTool
 	}
 	params, _ := json.Marshal(nonNilMap(r.Params))
 	ops := []byte("[]")
@@ -174,15 +187,18 @@ func (s *Store) RecordChange(ctx context.Context, r ChangeReport, now time.Time)
 	at := r.At.UTC().Format(timeLayout)
 	err = s.tx(ctx, func(tx *sql.Tx) error {
 		var id int64
-		var cur, first string
-		err := tx.QueryRowContext(ctx, `SELECT id, at, first_at FROM changes WHERE org_id = ? AND ext_id = ?`, r.OrgID, r.ExtID).Scan(&id, &cur, &first)
+		var cur, first, source string
+		err := tx.QueryRowContext(ctx, `SELECT id, at, first_at, source FROM changes WHERE org_id = ? AND ext_id = ?`, r.OrgID, r.ExtID).Scan(&id, &cur, &first, &source)
+		if err == nil && source != r.Source {
+			return &ValidationError{"change", "that id is another source's proposal"}
+		}
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 			if err := tx.QueryRowContext(ctx, `
-				INSERT INTO changes (org_id, ext_id, ref, action, params_key, params, operations, state, auto, url, detail, at, first_at, received_at)
-				VALUES (?, ?, nullif(?, ''), nullif(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+				INSERT INTO changes (org_id, ext_id, ref, action, params_key, params, operations, state, auto, url, detail, at, first_at, received_at, source, pr_url)
+				VALUES (?, ?, nullif(?, ''), nullif(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, nullif(?, '')) RETURNING id`,
 				r.OrgID, r.ExtID, r.Ref, r.Action, r.ParamsKey, string(params), string(ops), r.State, r.Auto, r.URL, r.Detail,
-				at, at, now.UTC().Format(timeLayout)).Scan(&id); err != nil {
+				at, at, now.UTC().Format(timeLayout), r.Source, r.PRURL).Scan(&id); err != nil {
 				return err
 			}
 			applied = true
@@ -197,9 +213,10 @@ func (s *Store) RecordChange(ctx context.Context, r ChangeReport, now time.Time)
 			if at >= cur {
 				if _, err := tx.ExecContext(ctx, `
 					UPDATE changes SET ref = coalesce(nullif(?, ''), ref), action = coalesce(nullif(?, ''), action),
-					       params_key = ?, params = ?, operations = ?, state = ?, auto = ?, url = ?, detail = ?, at = ?, received_at = ?
+					       params_key = ?, params = ?, operations = ?, state = ?, auto = ?, url = ?, detail = ?, at = ?, received_at = ?,
+					       pr_url = coalesce(nullif(?, ''), pr_url)
 					WHERE id = ?`, r.Ref, r.Action, r.ParamsKey, string(params), string(ops), r.State, r.Auto, r.URL, r.Detail, at,
-					now.UTC().Format(timeLayout), id); err != nil {
+					now.UTC().Format(timeLayout), r.PRURL, id); err != nil {
 					return err
 				}
 				applied = true
@@ -258,7 +275,12 @@ type Change struct {
 	ReceivedAt time.Time
 	Hosts      []ChangeHost
 	Events     []ChangeEvent // oldest first; only from ChangesForHost
+	Source     string        // ChangeSourceTool or ChangeSourceAmp
+	PRURL      string        // an Amp thread's pull request, once known
 }
+
+// IsAmp reports whether the proposal is a hand-off's Amp thread.
+func (c Change) IsAmp() bool { return c.Source == ChangeSourceAmp }
 
 // InFlight reports whether the proposal is still under way.
 func (c Change) InFlight() bool { return ChangeInFlight(c.State) }
@@ -313,7 +335,7 @@ func (s *Store) ChangesForHost(ctx context.Context, hostID int64, limit int) ([]
 func (s *Store) changes(ctx context.Context, where string, limit int, args ...any) ([]Change, error) {
 	rows, err := s.rd.QueryContext(ctx, `
 		SELECT c.id, c.org_id, o.slug, c.ext_id, coalesce(c.ref, ''), coalesce(c.action, ''), c.params_key, c.params, c.operations,
-		       c.state, c.auto, c.url, c.detail, c.at, c.first_at, c.received_at,
+		       c.state, c.auto, c.url, c.detail, c.at, c.first_at, c.received_at, c.source, coalesce(c.pr_url, ''),
 		       (SELECT json_group_array(json_array(h.id, h.name)) FROM change_hosts ch JOIN hosts h ON h.id = ch.host_id WHERE ch.change_id = c.id)
 		FROM changes c JOIN organizations o ON o.id = c.org_id `+where+` ORDER BY c.at DESC, c.id DESC LIMIT ?`, append(args, limit)...)
 	if err != nil {
@@ -325,7 +347,7 @@ func (s *Store) changes(ctx context.Context, where string, limit int, args ...an
 		var c Change
 		var params, ops, at, first, recv, hosts string
 		if err := rows.Scan(&c.ID, &c.OrgID, &c.OrgSlug, &c.ExtID, &c.Ref, &c.Action, &c.ParamsKey, &params, &ops,
-			&c.State, &c.Auto, &c.URL, &c.Detail, &at, &first, &recv, &hosts); err != nil {
+			&c.State, &c.Auto, &c.URL, &c.Detail, &at, &first, &recv, &c.Source, &c.PRURL, &hosts); err != nil {
 			return nil, err
 		}
 		json.Unmarshal([]byte(params), &c.Params)

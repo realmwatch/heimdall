@@ -133,6 +133,8 @@ To check your code against a known value: `printf '1700000000.{}' | openssl dgst
 
 The tool can report each proposal's state back, so Heimdall shows it where the proposal came from: the button that drafted it is softened and gets a pill ("Already proposed · awaiting approval", "Running", "Last proposal done ✓", "Last proposal failed"), the host page lists the host's proposals with their history, and **Proposals** (`/proposals`) lists them across the fleet, stuck (no news for a day while under way), failed, mismatched and unverified first. Viewers see the states; nothing about a proposal can be changed from Heimdall.
 
+Hand-offs' Amp threads show on the same pages, marked **Amp**, with the state Heimdall reads from Amp itself and the pull request each opened ([Following the thread](deployment.md#following-the-thread)). Their ids start `amp:`, which the tool can't report under.
+
 **Tokens.** An org admin creates a change-status token for the org on the Proposals page (shown once, stored as a hash, audited; at most 5 live per org) and enters it in the tool's settings for that org. A token reports for its own org only and reads nothing.
 
 **The report.** On the MCP listener (so `[mcp]` must be on), beside the threat list:

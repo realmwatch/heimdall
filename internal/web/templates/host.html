@@ -172,7 +172,7 @@
   <div class="scroll"><table>
     <thead><tr><th>Proposal</th><th>State</th><th>History</th><th>Since</th></tr></thead>
     <tbody>{{range .}}<tr>
-      <td>{{if .SafeURL}}<a href="{{.SafeURL}}" target="_blank" rel="noopener noreferrer">{{if .Action}}{{.Action}}{{else}}{{join .Operations ", "}}{{end}}</a>{{else}}{{if .Action}}{{.Action}}{{else}}{{join .Operations ", "}}{{end}}{{end}}{{if .Auto}} <span class="pill muted" title="Approved by the tool's automation">auto</span>{{end}}{{if gt (len .Hosts) 1}} <span class="muted small">with {{len .Hosts}} hosts</span>{{end}}{{with .Detail}}<div class="muted small">{{.}}</div>{{end}}</td>
+      <td>{{if .SafeURL}}<a href="{{.SafeURL}}" target="_blank" rel="noopener noreferrer">{{if .Action}}{{.Action}}{{else}}{{join .Operations ", "}}{{end}}</a>{{else}}{{if .Action}}{{.Action}}{{else}}{{join .Operations ", "}}{{end}}{{end}}{{if .Auto}} <span class="pill muted" title="Approved by the tool's automation">auto</span>{{end}}{{if gt (len .Hosts) 1}} <span class="muted small">with {{len .Hosts}} hosts</span>{{end}}{{if .IsAmp}} <span class="pill muted" title="A hand-off's Amp thread, followed by Heimdall">Amp</span>{{end}}{{with .SafePR}} <a class="small" href="{{.}}" target="_blank" rel="noopener noreferrer">PR ↗</a>{{end}}{{with .Detail}}<div class="muted small">{{.}}</div>{{end}}</td>
       <td><span class="pill {{.Class}}">{{.Label}}</span>{{if .Stuck}} <span class="pill warn" title="No news for over a day">stuck</span>{{end}}</td>
       <td class="small muted">{{range $i, $e := .Events}}{{if $i}} → {{end}}<span title="{{time $e.At}}{{with $e.Detail}} · {{.}}{{end}}">{{$e.State}}</span>{{end}}</td>
       <td>{{ts .At}}</td>

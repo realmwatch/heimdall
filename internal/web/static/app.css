@@ -1532,3 +1532,7 @@ a.proposed:hover, a.proposed:focus-visible { opacity: 1; }
 .collector-gap-banner li, .collector-gap li { margin: .15rem 0; }
 .collector-gap-banner .gap-propose { margin: .5rem 0 0; }
 .needs-collector { white-space: nowrap; }
+
+/* A site's Amp hand-off threads (ampthreads.go). */
+.amp-threads { margin: 0 0 1rem; display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; }
+.amp-thread { white-space: nowrap; }

@@ -116,6 +116,9 @@ func cmdServe(a *app, args []string) error {
 	if err != nil {
 		return err
 	}
+	if ampTracker != nil {
+		go ampTracker.Run(a.ctx) // hand-offs' Amp threads (amptrack.go)
+	}
 	uiLn, err := net.Listen("tcp", cfg.UI.Listen)
 	if err != nil {
 		return err
@@ -247,8 +250,11 @@ func newUIServer(cfg config.Config, s *store.Store, log *slog.Logger, aiSvc *ai.
 	// with the secrets key when there is one.
 	for _, a := range wcfg.Agents {
 		if a.IsAmp() {
-			wcfg.PersonalAmp = newPersonalAmp(cfg)
+			pa := newPersonalAmp(cfg)
+			wcfg.PersonalAmp = pa
 			wcfg.Secrets = hubSealer(log)
+			// Follow hand-offs' Amp threads (amptrack.go), started by serve.
+			ampTracker = newAmpTracker(s, wcfg.Agents, pa, wcfg.Secrets, log.With("component", "amptrack"))
 			break
 		}
 	}

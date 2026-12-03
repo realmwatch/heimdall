@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -61,7 +62,7 @@ func TestBuildAmp(t *testing.T) {
 	// confirm, with the same prompt.
 	personal := ampRequest()
 	personal.AmpPersonal = true
-	if m3, _ := Build(ampAgent, personal); m3.Digest == m.Digest || m3.Content != m.Content || m3.Thread != m.Thread {
+	if m3, _ := Build(ampAgent, personal); m3.Digest == m.Digest || m3.Content != m.Content || !reflect.DeepEqual(m3.Thread, m.Thread) {
 		t.Error("digest as the user")
 	}
 }

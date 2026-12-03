@@ -35,6 +35,12 @@ type ThreadRequest struct {
 	Prompt  string // the message text, then the request file
 	Title   string
 	Project string // the Amp project's ID
+	// Labels go on the thread (the API only): "heimdall", the kind and
+	// the request ID (Labels).
+	Labels []string
+	// Kind is the hand-off's kind (KindSecurity, KindPHP), and RequestID
+	// its request ID, for following the thread.
+	Kind, RequestID string
 }
 
 // Project is an Amp project, as `amp projects list --json` lists it.
@@ -108,7 +114,8 @@ func ampMessage(n int, f FileData, file []byte, name, repo string, project Proje
 		Content: prompt, Packages: n,
 		Digest: ampDigest(prompt, file, project, personal),
 		File:   file, FileName: name,
-		Thread: ThreadRequest{Prompt: prompt, Title: "Heimdall hand-off · " + repo + " · " + f.RequestID, Project: project.ID},
+		Thread: ThreadRequest{Prompt: prompt, Title: "Heimdall hand-off · " + repo + " · " + f.RequestID, Project: project.ID,
+			Labels: Labels(KindSecurity, f.RequestID), Kind: KindSecurity, RequestID: f.RequestID},
 	}
 }
 
