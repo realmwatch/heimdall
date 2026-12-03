@@ -56,13 +56,18 @@ func (f *surfaceAPI) handler(t *testing.T) http.Handler {
 			w.WriteHeader(http.StatusInternalServerError)
 			io.WriteString(w, `{"success":false,"errors":[{"code":1001,"message":"try later"}]}`)
 		case strings.HasPrefix(p, "/zones/"+zoneA+"/settings/"):
-			v := map[string]string{"ssl": f.ssl, "always_use_https": "off", "min_tls_version": "1.2"}[strings.TrimPrefix(p, "/zones/"+zoneA+"/settings/")]
+			v := map[string]string{"ssl": f.ssl, "always_use_https": "off", "min_tls_version": "1.2", "tls_1_3": "on"}[strings.TrimPrefix(p, "/zones/"+zoneA+"/settings/")]
 			ok(w, map[string]any{"id": "x", "value": v, "editable": true})
+		case p == "/zones/"+zoneA+"/cache/origin_post_quantum_encryption":
+			ok(w, map[string]any{"id": "origin_pqe", "value": "off", "editable": true})
+		case p == "/zones/"+zoneA+"/dnssec":
+			ok(w, map[string]any{"status": "disabled"})
 		case p == "/zones/"+zoneA+"/ssl/certificate_packs":
 			ok(w, []map[string]any{
 				{"status": "active", "certificates": []map[string]string{
-					{"status": "active", "expires_on": "2027-01-20T00:00:00Z"}, {"status": "active", "expires_on": "2026-12-01T00:00:00Z"}}},
-				{"status": "expired", "certificates": []map[string]string{{"status": "expired", "expires_on": "2025-01-01T00:00:00Z"}}},
+					{"status": "active", "expires_on": "2027-01-20T00:00:00Z", "signature": "SHA256WithRSA"},
+					{"status": "active", "expires_on": "2026-12-01T00:00:00Z", "signature": "ECDSAWithSHA256"}}},
+				{"status": "expired", "certificates": []map[string]string{{"status": "expired", "expires_on": "2025-01-01T00:00:00Z", "signature": "SHA1WithDSA"}}},
 			})
 		case strings.HasPrefix(p, "/zones/"+zoneB+"/"):
 			deny(w)
@@ -151,6 +156,17 @@ func TestZoneSettingsPermissionFallback(t *testing.T) {
 	}
 	if state, note, _, err := c.CertExpiry(ctx, zoneB); err != nil || state != store.SurfacePermission || !strings.Contains(note, "SSL and Certificates") {
 		t.Errorf("certs B: %s %q %v", state, note, err)
+	}
+	if _, _, _, keys, err := c.CertPacks(ctx, zoneA); err != nil || strings.Join(keys, ",") != "ECDSA,RSA" {
+		t.Errorf("cert keys A: %v %v", keys, err)
+	}
+	e, err := c.EdgeCrypto(ctx, zoneA)
+	if err != nil || e.TLS13 != "on" || e.OriginPQ != "off" || e.DNSSEC != "disabled" || e.DNSSECState != store.SurfaceOK {
+		t.Errorf("edge crypto A: %+v %v", e, err)
+	}
+	// Denied: nothing read, DNSSEC says why, and it's no error.
+	if e, err := c.EdgeCrypto(ctx, zoneB); err != nil || e.TLS13 != "" || e.OriginPQ != "" || e.DNSSECState != store.SurfacePermission {
+		t.Errorf("edge crypto B: %+v %v", e, err)
 	}
 }
 
@@ -275,8 +291,11 @@ func TestSurfaceSync(t *testing.T) {
 	if a := settings[zoneA]; a.State != store.SurfaceOK || a.SSL != "full" || a.AlwaysHTTPS != "off" || a.CertExpires.IsZero() {
 		t.Errorf("zone A settings: %+v", a)
 	}
-	if b := settings[zoneB]; b.State != store.SurfacePermission || b.CertState != store.SurfacePermission {
+	if b := settings[zoneB]; b.State != store.SurfacePermission || b.CertState != store.SurfacePermission || b.DNSSECState != store.SurfacePermission {
 		t.Errorf("zone B settings: %+v", b)
+	}
+	if a := settings[zoneA]; a.TLS13 != "on" || a.OriginPQ != "off" || a.DNSSEC != "disabled" || strings.Join(a.CertKeys, ",") != "ECDSA,RSA" {
+		t.Errorf("zone A crypto: %+v", a.EdgeCrypto)
 	}
 	checks, _ := st.CNAMEChecks(ctx)
 	if checks["acme.herokuapp.com"].Status != store.CNAMENXDomain {
@@ -300,7 +319,7 @@ func TestSurfaceSync(t *testing.T) {
 	if err := s.Sync(ctx); err == nil || !strings.Contains(err.Error(), "zone settings") {
 		t.Fatalf("settings failure not reported: %v", err)
 	}
-	if a := mustSettings(t, st)[zoneA]; a.State != store.SurfaceError || a.SSL != "full" {
+	if a := mustSettings(t, st)[zoneA]; a.State != store.SurfaceError || a.SSL != "full" || a.TLS13 != "on" || a.OriginPQ != "off" {
 		t.Errorf("last good settings lost: %+v", a)
 	}
 	cs, err := st.SurfaceChanges(ctx, now, 100)

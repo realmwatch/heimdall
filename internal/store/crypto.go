@@ -66,7 +66,10 @@ type HostCrypto struct {
 	Certbot  []CryptoCertbot `json:"certbot,omitempty"`
 	AptKeys  []CryptoFileKey `json:"apt_keys,omitempty"`
 	AppKeys  []CryptoAppKey  `json:"app_keys,omitempty"`
-	SeenAt   time.Time       `json:"-"`
+	// Traffic is what TLS connections negotiated (tlstraffic.go); nil:
+	// not reported (no nginx, or a collector before 0.5.57).
+	Traffic *CryptoTraffic `json:"traffic,omitempty"`
+	SeenAt  time.Time      `json:"-"`
 }
 
 // CryptoService is a TLS handshake with a service other than nginx's

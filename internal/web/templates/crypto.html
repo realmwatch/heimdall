@@ -84,4 +84,14 @@
   {{if not .Algs}}<p class="empty">Nothing matches.</p>{{end}}
 </details>
 {{end}}
+
+{{if .Edge}}<section class="card crypto-edge" id="crypto-edge" aria-labelledby="crypto-edge-h">
+  <h2 id="crypto-edge-h">Edge (Cloudflare) <span class="muted small">{{len .Edge}} zone{{if ne (len .Edge) 1}}s{{end}}</span></h2>
+  <p class="small muted">What visitors get from Cloudflare's edge, and how Cloudflare reaches your servers behind it. From the Cloudflare sync; nothing here is changed by Heimdall.</p>
+  <div class="scroll"><table class="small crypto-edge-zones"><thead><tr><th>Zone</th><th>To the server</th><th>Minimum TLS</th><th>TLS 1.3</th><th>Post-quantum to the server</th><th>DNSSEC</th><th>Edge certificates</th></tr></thead><tbody>
+  {{range .Edge}}<tr><td>{{.Name}}{{with .Unread}} <span class="pill muted" title="{{.}}">partly unread</span>{{end}}</td><td>{{with .S.SSL}}{{if or (eq . "off") (eq . "flexible")}}<span class="pill bad">{{.}}</span>{{else}}{{.}}{{end}}{{else}}<span class="muted">?</span>{{end}}</td><td>{{with .S.MinTLS}}{{if or (eq . "1.0") (eq . "1.1")}}<span class="pill bad">{{.}}</span>{{else}}{{.}}{{end}}{{else}}<span class="muted">?</span>{{end}}</td><td>{{with .S.TLS13}}{{if eq . "off"}}<span class="pill warn">off</span>{{else}}{{.}}{{end}}{{else}}<span class="muted">?</span>{{end}}</td><td>{{$pq := .S.OriginPQ}}{{if $pq}}<span class="pill {{if eq $pq "preferred"}}ok{{else if eq $pq "off"}}warn{{else}}muted{{end}}" title="{{.OriginPQ}}">{{$pq}}</span>{{else}}<span class="muted">?</span>{{end}}</td><td>{{with .S.DNSSEC}}{{if eq . "active"}}<span class="pill ok">active</span>{{else}}{{.}}{{end}}{{else}}<span class="muted">?</span>{{end}}</td><td>{{range $i, $k := .S.CertKeys}}{{if $i}}, {{end}}{{$k}}{{else}}<span class="muted">?</span>{{end}}</td></tr>
+  {{range .Issues}}<tr class="crypto-edge-issue"><td></td><td colspan="6">{{template "cryptoverdict" .Verdict}} <b>{{.Title}}.</b> {{.Why}} <span class="muted">Fix: {{.Fix}}</span></td></tr>{{end}}{{end}}
+  </tbody></table></div>
+  <p class="small muted">Cloudflare already gives browsers post-quantum TLS 1.3 (X25519MLKEM768). The hop to your server is post-quantum only when this setting allows it <em>and</em> the server's OpenSSL is 3.5 or later; with <b>supported</b> it happens only when the server asks for it.</p>
+</section>{{end}}
 {{end}}{{end}}

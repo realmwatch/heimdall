@@ -158,6 +158,11 @@ type cryptoBody struct {
 	// CollectorGap: hosts whose collector is too old for some of this
 	// page (collectorgap.go); nil when none.
 	CollectorGap *collectorGap
+
+	// Edge: the Cloudflare zones in scope (cryptoedge.go); Traffic: what
+	// the hosts' TLS logs counted.
+	Edge    []cryptoEdgeZone
+	Traffic cryptoinv.TrafficTotals
 }
 
 // cryptoQuery is /crypto's URL for the given filters.
@@ -273,6 +278,7 @@ func (s *server) cryptoPage(w http.ResponseWriter, r *http.Request, v *auth.View
 			}
 		}
 		signing += len(inv.Signing)
+		body.Traffic.Add(inv.Traffic)
 		hostLink := hostURL(h.Org, h.Name) + "#crypto"
 		switch inv.SSHState() {
 		case "pq":
@@ -521,6 +527,16 @@ func (s *server) cryptoPage(w http.ResponseWriter, r *http.Request, v *auth.View
 				body.Readiness = append(body.Readiness, cryptoReadiness{State: st, Label: cryptoinv.PQLabels[st], N: ready[st], URL: cryptoQuery(org, "pq", st)})
 			}
 		}
+	}
+	if body.Edge, err = s.cryptoEdge(r.Context(), v, orgIDs[org]); err != nil {
+		s.fail(w, r, v, err)
+		return
+	}
+	if p, ok := cryptoTrafficPQ(body.Traffic); ok {
+		body.PQ = append(body.PQ, p)
+	}
+	if p, ok := cryptoEdgePQ(body.Edge); ok {
+		body.PQ = append(body.PQ, p)
 	}
 
 	// The inventory, by where each algorithm is used.

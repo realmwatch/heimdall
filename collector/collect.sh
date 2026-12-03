@@ -1341,6 +1341,73 @@ crypto_state() {
 	printf '%s' "$out"
 }
 
+# ── TLS as negotiated (sent as X-Heimdall-TLS-Traffic) ─────────────────────
+# What nginx's TLS connections really negotiated over the last 24 hours,
+# from the log a change-management tool's nginx.tls_log action adds to
+# each TLS server (docs/crypto.md), one line per request:
+#
+#   $time_iso8601 $server_name $ssl_protocol $ssl_cipher $ssl_curve
+#
+# in /var/log/heimdall-tls/tls.log (root:heimdall, 0640) and the rotated
+# tls.log.1. Only counts go to the hub: by protocol, cipher and key
+# exchange group, and the site names still getting TLS 1.0 or 1.1. Never
+# an address, a path or a user agent.
+#
+#   v1 log=ok n=<TLS requests> proto=<name>:<n>,... cipher=<name>:<n>,...
+#      group=<name>:<n>,... old=<site name>:<n>,...
+#   v1 log=none         nginx, but no log (nginx.tls_log isn't applied)
+#   v1 log=unreadable   the log is there, but not for this user
+#
+# Nothing without nginx. Groups OpenSSL can't name come as hex ("0x11ec");
+# the hub names them. At most 12 of each, the most used first; at most
+# 500000 lines are read. HEIMDALL_TLS_LOG and HEIMDALL_NOW are for tests.
+tls_traffic() {
+	f=${HEIMDALL_TLS_LOG:-/var/log/heimdall-tls/tls.log}
+	d=$(dirname "$f")
+	if [ -d "$d" ] && { [ ! -x "$d" ] || [ ! -r "$d" ]; }; then
+		printf 'v1 log=unreadable'
+		return 0
+	fi
+	if [ ! -e "$f" ] && [ ! -e "$f.1" ]; then
+		[ -r "${HEIMDALL_NGINX_CONF:-/etc/nginx/nginx.conf}" ] || return 0
+		printf 'v1 log=none'
+		return 0
+	fi
+	for x in "$f" "$f.1"; do
+		if [ -e "$x" ] && [ ! -r "$x" ]; then
+			printf 'v1 log=unreadable'
+			return 0
+		fi
+	done
+	now=${HEIMDALL_NOW:-}
+	case $now in '' | *[!0-9]*) now=$(date +%s) ;; esac
+	# The log's times are local, like date's: compared as text.
+	cut=$(date -d "@$((now - 86400))" +%Y-%m-%dT%H:%M:%S 2>/dev/null) || cut=
+	{
+		if [ -r "$f.1" ]; then cat "$f.1"; fi
+		if [ -r "$f" ]; then cat "$f"; fi
+	} | tail -n 500000 | awk -v cut="$cut" '
+		function clean(v) { return (v ~ /^[A-Za-z0-9._-]+$/ && length(v) <= 100) ? v : "other" }
+		NF >= 5 && substr($1, 1, 19) >= cut && $3 != "-" && $3 != "" {
+			n++
+			c["proto " clean($3)]++
+			c["cipher " clean($4)]++
+			c["group " ($5 == "" || $5 == "-" ? "unknown" : clean($5))]++
+			if ($3 == "TLSv1" || $3 == "TLSv1.1") c["old " clean($2)]++
+		}
+		END {
+			print "n", "-", n + 0
+			for (k in c) print k, c[k]
+		}' | sort -k1,1 -k3,3nr | awk '
+		$1 == "n" { total = $3; next }
+		cnt[$1] < 12 { cnt[$1]++; list[$1] = list[$1] (list[$1] == "" ? "" : ",") $2 ":" $3 }
+		END {
+			printf "v1 log=ok n=%d", total
+			split("proto cipher group old", ks, " ")
+			for (i = 1; i <= 4; i++) if (list[ks[i]] != "") printf " %s=%s", ks[i], list[ks[i]]
+		}'
+}
+
 # ── Site branches (sent as X-Heimdall-Site-Branches) ───────────────────────
 # Each site's checked-out branch, for the hand-off's choice of where a pull
 # request goes. Read from the site's .git/HEAD and nothing else: git is
@@ -2534,6 +2601,11 @@ push() {
 	# SSH host keys, sshd's algorithms, login key types and what nginx
 	# serves on 443 (crypto_state). Algorithm names, sizes and dates only.
 	crypto_header="header = \"X-Heimdall-Crypto: $(crypto_state <"$tmp/snapshot.json" | tr -cd 'A-Za-z0-9._@+=:,;|/!^ -' | cut -c1-6000)\""
+	# What nginx's TLS connections negotiated over the last day
+	# (tls_traffic): counts only.
+	traffic_header=
+	tt=$(tls_traffic | tr -cd 'A-Za-z0-9._=:, -' | cut -c1-3000)
+	[ -z "$tt" ] || traffic_header="header = \"X-Heimdall-TLS-Traffic: $tt\""
 	# Live patching: applied, and the CVEs the patch fixes (livepatch_state).
 	livepatch_header=
 	lp_state=$(livepatch_state | tr -cd 'A-Za-z0-9.=,_ -' | cut -c1-6000)
@@ -2567,7 +2639,7 @@ push() {
 	status=$(printf '%s\n' \
 		"header = \"Authorization: Bearer $token\"" \
 		'header = "Content-Type: application/json"' \
-		"$encoding" "$cacert" "$hostname_header" "$machine_header" "$triggers_header" "$agents_header" "$repos_header" "$branches_header" "$sites_header" "$php_header" "$node_header" "$crypto_header" "$apt_header" "$livepatch_header" "$ssh_header" "$release_header" "$origins_header" "$nginx_header" "$(privilege_config)" "$(logins_config)" |
+		"$encoding" "$cacert" "$hostname_header" "$machine_header" "$triggers_header" "$agents_header" "$repos_header" "$branches_header" "$sites_header" "$php_header" "$node_header" "$crypto_header" "$traffic_header" "$apt_header" "$livepatch_header" "$ssh_header" "$release_header" "$origins_header" "$nginx_header" "$(privilege_config)" "$(logins_config)" |
 		"$curl" --config - --silent --show-error \
 			--proto '=https,http' --tlsv1.2 \
 			--connect-timeout 10 --max-time 120 \
@@ -2899,7 +2971,8 @@ set_hub() {
 usage() {
 	cat >&2 <<'EOF'
 usage: heimdall-collect --print | --push | --push-trips | --trips |
-                        --site-repos | --site-branches | --sites | --php | --node | --crypto | --apt |
+                        --site-repos | --site-branches | --sites | --php | --node | --crypto |
+                        --tls-traffic | --apt |
                         --livepatch | --ssh |
                         --release | --origins | --nginx | --deploy-watches |
                         --logins | --version
@@ -2928,6 +3001,9 @@ usage: heimdall-collect --print | --push | --push-trips | --trips |
   --crypto      print the cryptographic inventory --push would send: SSH host
                 key types, sshd's algorithms, login key types and what nginx
                 serves on 443 for each site name (a handshake with 127.0.0.1)
+  --tls-traffic print what nginx's TLS connections negotiated over the last
+                day, as --push would send it (counts from the log the
+                nginx.tls_log change adds)
   --apt         print when apt last refreshed its package lists, as --push
                 would send it
   --livepatch   print the live patch state --push would send (nothing where
@@ -2985,7 +3061,7 @@ case $1 in
 deployed) deployed; exit 0 ;; # any user, root too: it only touches a file
 # For heimdall-collect-soon.service (root), not for people:
 event-allowed) if event_allowed; then exit 0; else exit 1; fi ;;
---print | --push | --push-trips | --trips | --site-repos | --site-branches | --sites | --php | --node | --crypto | --apt | --livepatch | --ssh | --release | --origins | --nginx | --deploy-watches | --logins) ;;
+--print | --push | --push-trips | --trips | --site-repos | --site-branches | --sites | --php | --node | --crypto | --tls-traffic | --apt | --livepatch | --ssh | --release | --origins | --nginx | --deploy-watches | --logins) ;;
 *) usage ;;
 esac
 
@@ -3020,6 +3096,7 @@ case $1 in
 --php) php_state; echo ;;
 --node) sites_json | node_state; echo ;;
 --crypto) sites_json | crypto_state; echo ;;
+--tls-traffic) tls_traffic; echo ;;
 --sites) sites_state; echo ;;
 --apt) apt_state; echo ;;
 --livepatch) livepatch_state; echo ;;

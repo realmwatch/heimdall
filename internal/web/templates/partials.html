@@ -355,8 +355,23 @@ its pending updates are likely incomplete (report.AptStaleAfter). */}}
   {{with .Signing}}<h3>Signing keys</h3>
   <p class="small">{{range .}}{{template "cryptoalg" .Algorithm}} <span class="muted small">{{.Label}} {{.Where}}</span> {{end}}</p>{{end}}
   {{with .Certbot}}<p class="small muted">certbot renews: {{range $i, $c := .}}{{if $i}}, {{end}}<code>{{$c.Name}}</code>{{with $c.KeyType}} ({{.}}){{end}}{{end}}.</p>{{end}}
+  {{with .Traffic}}{{template "cryptotraffic" .}}{{end}}
   </details>
 </section>{{end}}{{end}}
+
+{{/* cryptotraffic: what a host's TLS requests negotiated over the last
+     day (cryptoinv.Traffic). */}}
+{{define "cryptotraffic"}}<h3 id="crypto-traffic">TLS as negotiated, last day</h3>
+  {{if .Counted}}{{if .Requests}}<p class="small"><b>{{.Requests}}</b> TLS request{{if ne .Requests 1}}s{{end}}: <span class="pill {{if .FewPQ}}warn{{else}}ok{{end}}">{{.PQText}} post-quantum</span>{{if .OldProtocol}} <span class="pill bad">{{.OldProtocol}} on TLS 1.0/1.1</span>{{end}}</p>
+  <dl class="crypto-facts crypto-traffic">
+    <dt>Key exchange</dt><dd>{{range .Groups}}{{template "cryptoalg" .Algorithm}} <span class="muted small">{{.Share}}%</span> {{end}}</dd>
+    <dt>Protocol</dt><dd>{{range .Protocols}}{{template "cryptoalg" .Algorithm}} <span class="muted small">{{.Share}}%</span> {{end}}</dd>
+    <dt>Cipher</dt><dd>{{range .Ciphers}}{{template "cryptoalg" .Algorithm}} <span class="muted small">{{.Share}}%</span> {{end}}</dd>
+  </dl>
+  {{with .OldNames}}<p class="small crypto-warn">Still asked for with TLS 1.0 or 1.1: {{range $i, $n := .}}{{if $i}}, {{end}}{{$n.Name}} <span class="muted">×{{$n.N}}</span>{{end}}</p>{{end}}
+  {{else}}<p class="muted small">The log is there, but had no TLS requests in the last day.</p>{{end}}
+  {{else if eq .Log "unreadable"}}<p class="muted small">The TLS log is there, but the collector's user can't read it.</p>
+  {{else}}<p class="muted small">Not logged: nginx.tls_log adds the log that counts it.</p>{{end}}{{end}}
 
 {{/* collectorgap: hosts whose collector is too old to report some of what
      the hub shows (web.collectorGap), with how to upgrade them. */}}

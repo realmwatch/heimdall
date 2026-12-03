@@ -52,6 +52,9 @@ type Config struct {
 	// StaleAfter is when a host that stopped reporting counts as stale
 	// ([hosts] stale_after): patch_candidates blocks it. 0: never.
 	StaleAfter time.Duration
+	// Cloudflare: [cloudflare] is on, so the stored zones are current
+	// (crypto_fleet's edge).
+	Cloudflare bool
 }
 
 type Server struct {

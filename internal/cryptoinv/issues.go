@@ -473,6 +473,8 @@ func issues(inv *Inventory) []Issue {
 		out = append(out, Issue{Key: IssueLoginWeak, Verdict: VerdictAccepted, Detail: strings.Join(weakLogins, ", ")})
 	}
 
+	out = trafficIssues(inv, out) // what the TLS log says (traffic.go)
+
 	for i := range out {
 		if out[i].Kind == "" {
 			out[i].Kind = IssueDefs[out[i].Key].Kind

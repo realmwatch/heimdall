@@ -19,6 +19,7 @@ const (
 	FeatureTLSProbes   = "tls-probes"
 	FeatureCrypto      = "crypto"
 	FeatureLoginKeys   = "login-keys"
+	FeatureTLSTraffic  = "tls-traffic"
 )
 
 // CollectorFeatures are the Linux collector's features by the release that
@@ -27,6 +28,8 @@ const (
 var CollectorFeatures = []CollectorFeature{
 	{FeaturePQInventory, "Post-quantum inventory", "v0.5.57",
 		"TLS on mail, database and LDAP ports, VPNs, apt signing keys, apps' public keys, and which certificates certbot can reissue"},
+	{FeatureTLSTraffic, "TLS as negotiated", "v0.5.57",
+		"what nginx's TLS requests really negotiate (how much is post-quantum, who still uses TLS 1.0 or 1.1), from the log nginx.tls_log adds"},
 	{FeatureTLSProbes, "TLS acceptance tests and SSH host key files", "v0.5.53",
 		"whether nginx really accepts TLS 1.0, TLS 1.1, 3DES or RSA key exchange (it reads \"not tested\"), and which host key files sshd loads"},
 	{FeatureCrypto, "Cryptographic inventory", "v0.5.52",

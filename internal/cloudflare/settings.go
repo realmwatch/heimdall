@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/realmwatch/heimdall/internal/store"
@@ -85,12 +87,27 @@ func (c *Client) Settings(ctx context.Context, zoneID string) (state, note strin
 // CertExpiry returns the soonest expiry of the zone's active edge
 // certificates (zero if none), from its certificate packs.
 func (c *Client) CertExpiry(ctx context.Context, zoneID string) (state, note string, soonest time.Time, err error) {
+	state, note, soonest, _, err = c.CertPacks(ctx, zoneID)
+	return state, note, soonest, err
+}
+
+// CertPacks reads the zone's active edge certificates: the soonest expiry
+// (zero if none) and their key types (ECDSA, RSA), from each
+// certificate's signature algorithm.
+func (c *Client) CertPacks(ctx context.Context, zoneID string) (state, note string, soonest time.Time, keys []string, err error) {
+	state, note, soonest, keys, err = c.certPacks(ctx, zoneID)
+	slices.Sort(keys)
+	return state, note, soonest, keys, err
+}
+
+func (c *Client) certPacks(ctx context.Context, zoneID string) (state, note string, soonest time.Time, keys []string, err error) {
 	if !zoneIDRe(zoneID) {
-		return store.SurfaceError, "bad zone ID", time.Time{}, fmt.Errorf("bad zone ID %q", zoneID)
+		return store.SurfaceError, "bad zone ID", time.Time{}, nil, fmt.Errorf("bad zone ID %q", zoneID)
 	}
 	type cert struct {
 		Status    string `json:"status"`
 		ExpiresOn string `json:"expires_on"`
+		Signature string `json:"signature"` // "ECDSAWithSHA256", "SHA256WithRSA"
 	}
 	for page := 1; page <= maxPages; page++ {
 		var packs []struct {
@@ -100,9 +117,9 @@ func (c *Client) CertExpiry(ctx context.Context, zoneID string) (state, note str
 		info, err := c.get(ctx, "/zones/"+zoneID+"/ssl/certificate_packs", url.Values{"page": {fmt.Sprint(page)}, "per_page": {"50"}}, &packs)
 		switch {
 		case IsPermission(err):
-			return store.SurfacePermission, "the token can't read certificates (add Zone > SSL and Certificates > Read)", time.Time{}, nil
+			return store.SurfacePermission, "the token can't read certificates (add Zone > SSL and Certificates > Read)", time.Time{}, nil, nil
 		case err != nil:
-			return store.SurfaceError, clip(err.Error()), time.Time{}, err
+			return store.SurfaceError, clip(err.Error()), time.Time{}, nil, err
 		}
 		for _, p := range packs {
 			if p.Status != "" && p.Status != "active" {
@@ -115,11 +132,29 @@ func (c *Client) CertExpiry(ctx context.Context, zoneID string) (state, note str
 				if t, err := time.Parse(time.RFC3339, ct.ExpiresOn); err == nil && (soonest.IsZero() || t.Before(soonest)) {
 					soonest = t.UTC()
 				}
+				if k := certKeyType(ct.Signature); k != "" && !slices.Contains(keys, k) {
+					keys = append(keys, k)
+				}
 			}
 		}
 		if info == nil || page >= info.TotalPages || len(packs) == 0 {
-			return store.SurfaceOK, "", soonest, nil
+			return store.SurfaceOK, "", soonest, keys, nil
 		}
 	}
-	return store.SurfaceError, "too many pages", soonest, fmt.Errorf("certificate_packs: too many pages")
+	return store.SurfaceError, "too many pages", soonest, keys, fmt.Errorf("certificate_packs: too many pages")
+}
+
+// certKeyType is the key type a certificate's signature algorithm names
+// ("ECDSAWithSHA256" ECDSA, "SHA256WithRSA" RSA), or "".
+func certKeyType(sig string) string {
+	s := strings.ToUpper(sig)
+	switch {
+	case strings.Contains(s, "ECDSA"):
+		return "ECDSA"
+	case strings.Contains(s, "RSA"):
+		return "RSA"
+	case strings.Contains(s, "ED25519"):
+		return "Ed25519"
+	}
+	return ""
 }

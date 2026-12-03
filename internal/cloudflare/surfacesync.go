@@ -61,8 +61,17 @@ func (s *Syncer) surface(ctx context.Context, zones []store.CloudflareZone, read
 		}
 		// Certificates are a nice-to-have: a failure is stored, not
 		// reported as a sync error.
-		state, note, exp, _ := s.Client.CertExpiry(ctx, z.ID)
+		state, note, exp, keys, _ := s.Client.CertPacks(ctx, z.ID)
 		if err := s.Store.SetSurfaceCert(ctx, z.ID, state, note, exp, now); err != nil {
+			return append(errs, err)
+		}
+		// The crypto posture is a nice-to-have too (/crypto's edge
+		// section): what was read is stored, failures aren't sync errors.
+		e, _ := s.Client.EdgeCrypto(ctx, z.ID)
+		if state == store.SurfaceOK {
+			e.CertKeys = keys
+		}
+		if err := s.Store.SetSurfaceEdgeCrypto(ctx, z.ID, e); err != nil {
 			return append(errs, err)
 		}
 	}

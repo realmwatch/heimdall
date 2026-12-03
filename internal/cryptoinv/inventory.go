@@ -129,6 +129,9 @@ type Inventory struct {
 	// that (absent: not tested).
 	OpenSSL   string          `json:"openssl,omitempty"`
 	TLSAccept map[string]bool `json:"tls_accept,omitempty"`
+	// Traffic is what TLS requests negotiated over the last day
+	// (traffic.go); nil when the host doesn't report it.
+	Traffic *Traffic `json:"traffic,omitempty"`
 	// Issues are what to do about it, worst first.
 	Issues     []Issue `json:"issues"`
 	src        string  // HostCrypto.SSHSource
@@ -214,7 +217,7 @@ func Analyze(c store.HostCrypto, sshPackage string) *Inventory {
 // its package versions.
 func AnalyzeHost(c store.HostCrypto, pkgs Packages) *Inventory {
 	sshPackage := pkgs.SSH
-	inv := &Inventory{Items: []Item{}, Weak: []Item{}, Issues: []Issue{}, OpenSSL: c.OpenSSL, TLSAccept: c.TLSAccept,
+	inv := &Inventory{Items: []Item{}, Weak: []Item{}, Issues: []Issue{}, OpenSSL: c.OpenSSL, TLSAccept: c.TLSAccept, Traffic: analyzeTraffic(c.Traffic),
 		Policy: pkgs.Policy, osID: strings.ToLower(pkgs.OSID), osVer: pkgs.OSVersion, Certbot: c.Certbot}
 	if inv.Policy != store.CryptoPolicyCNSA2 {
 		inv.Policy = store.CryptoPolicyPractical
