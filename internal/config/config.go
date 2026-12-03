@@ -63,6 +63,13 @@ type Agent struct {
 	DiscordUserID string `toml:"discord_user_id"` // discord: the bot's user ID (17-20 digits)
 	Destination   string `toml:"destination"`     // discord: "discord:<name>", a stored webhook
 	AmpPath       string `toml:"amp_path"`        // amp: the Amp CLI (default DefaultAmpPath)
+	// Transport is how an amp agent starts threads: "api" (Amp's thread
+	// API, the default) or "cli" (the Amp CLI). The CLI still lists
+	// projects either way: the API lists them only for workspace apps,
+	// not access tokens.
+	Transport string `toml:"transport"`
+	OrbSize   string `toml:"orb_size"`   // amp, api: the orb size, e.g. "a1.medium"; "" for the project's default
+	AgentMode string `toml:"agent_mode"` // amp, api: Amp's agent mode, e.g. "medium"; "" for the default
 	// Default makes this the agent a hand-off uses when none is picked
 	// (at most one agent). With none marked, it's the first amp agent,
 	// else the first agent.
@@ -81,6 +88,27 @@ const DefaultAmpPath = "/usr/local/bin/amp"
 
 // IsAmp reports whether the agent starts Amp threads.
 func (a Agent) IsAmp() bool { return a.Kind == AgentAmp }
+
+// Amp transports.
+const (
+	AmpAPI = "api"
+	AmpCLI = "cli"
+)
+
+// AmpTransport is how the agent starts threads: AmpAPI unless it says
+// AmpCLI.
+func (a Agent) AmpTransport() string {
+	if a.Transport == AmpCLI {
+		return AmpCLI
+	}
+	return AmpAPI
+}
+
+// AmpOrbSizes are the built-in orb sizes Amp's API accepts.
+var AmpOrbSizes = []string{"a1.tiny", "a1.small", "a1.medium", "a1.large", "a1.xxlarge", "a1.3xlarge"}
+
+// ampModeRe is an Amp agent mode key.
+var ampModeRe = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 
 // Amp is the agent's Amp CLI path.
 func (a Agent) Amp() string {
@@ -139,13 +167,25 @@ func validateAgents(agents []Agent, add func(string, ...any)) {
 			if p := a.AmpPath; p != "" && (!filepath.IsAbs(p) || filepath.Clean(p) != p || strings.HasPrefix(p, "/home/") || strings.ContainsAny(p, " \t\n")) {
 				add("agents[%d].amp_path: must be an absolute path outside /home, e.g. %q", i, DefaultAmpPath)
 			}
+			if a.Transport != "" && a.Transport != AmpAPI && a.Transport != AmpCLI {
+				add("agents[%d].transport: must be \"api\" or \"cli\"", i)
+			}
+			if a.OrbSize != "" && !slices.Contains(AmpOrbSizes, a.OrbSize) {
+				add("agents[%d].orb_size: must be one of %s", i, strings.Join(AmpOrbSizes, ", "))
+			}
+			if a.AgentMode != "" && !ampModeRe.MatchString(a.AgentMode) {
+				add("agents[%d].agent_mode: must be an Amp agent mode such as \"medium\"", i)
+			}
+			if (a.OrbSize != "" || a.AgentMode != "") && a.AmpTransport() == AmpCLI {
+				add("agents[%d]: orb_size and agent_mode need transport = \"api\"", i)
+			}
 			continue
 		default:
 			add("agents[%d].kind: must be \"discord\" or \"amp\"", i)
 			continue
 		}
-		if a.AmpPath != "" {
-			add("agents[%d].amp_path: is for kind = \"amp\"", i)
+		if a.AmpPath != "" || a.Transport != "" || a.OrbSize != "" || a.AgentMode != "" {
+			add("agents[%d]: amp_path, transport, orb_size and agent_mode are for kind = \"amp\"", i)
 		}
 		if !discordIDRe.MatchString(a.DiscordUserID) {
 			add("agents[%d].discord_user_id: must be the bot's Discord user ID, 17-20 digits", i)

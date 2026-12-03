@@ -224,8 +224,10 @@ func hubStateDir(cfg config.Config) string {
 	return dir
 }
 
-// ampAgent builds an Amp agent's starter, or says why it can't.
-func ampAgent(cfg config.Config, a config.Agent, fallback bool) (*ampStarter, error) {
+// ampAgent builds an Amp agent's starter, or says why it can't: Amp's
+// API (with the CLI, when it's installed, to list projects), or with
+// transport = "cli" the CLI alone.
+func ampAgent(cfg config.Config, a config.Agent, fallback bool) (handoff.Starter, error) {
 	cred, file := agentCredential(a.Name)
 	if !fallback {
 		file = ""
@@ -234,10 +236,23 @@ func ampAgent(cfg config.Config, a config.Agent, fallback bool) (*ampStarter, er
 	if err != nil {
 		return nil, fmt.Errorf("its Amp API key can't be read: %w (store it with `sudo heimdall agent set-key %s`)", err, a.Name)
 	}
-	if fi, err := os.Stat(a.Amp()); err != nil || !fi.Mode().IsRegular() || fi.Mode().Perm()&0o111 == 0 {
-		return nil, fmt.Errorf("the Amp CLI isn't installed at %s (see docs/deployment.md)", a.Amp())
+	var cli *ampStarter
+	if ampInstalled(a.Amp()) {
+		cli = &ampStarter{path: a.Amp(), key: key, home: ampHome(cfg)}
 	}
-	return &ampStarter{path: a.Amp(), key: key, home: ampHome(cfg)}, nil
+	if a.AmpTransport() == config.AmpCLI {
+		if cli == nil {
+			return nil, fmt.Errorf("the Amp CLI isn't installed at %s (see docs/deployment.md)", a.Amp())
+		}
+		return cli, nil
+	}
+	return newAmpAPI(key, a.OrbSize, a.AgentMode, cli), nil
+}
+
+// ampInstalled reports whether the Amp CLI is an executable file at path.
+func ampInstalled(path string) bool {
+	fi, err := os.Stat(path)
+	return err == nil && fi.Mode().IsRegular() && fi.Mode().Perm()&0o111 != 0
 }
 
 // cmdAgentSetKey stores an Amp agent's API key like `ai set-key` stores
@@ -321,18 +336,36 @@ func cmdAgentTest(a *app, args []string) error {
 	if agent.Name == "" || !agent.IsAmp() {
 		return fmt.Errorf("no [[agents]] named %q with kind = \"amp\" in the config", rest[0])
 	}
-	s, err := ampAgent(cfg, agent, keyFallback(isRoot()))
+	st, err := ampAgent(cfg, agent, keyFallback(isRoot()))
 	if err != nil {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(a.ctx, time.Minute)
 	defer cancel()
-	fmt.Fprintf(a.stderr, "Running %s threads list --limit 1 (key from credential %s)\n", s.path, "heimdall-agent-"+agent.Name)
-	text, err := s.run(ctx, "", "threads", "list", "--limit", "1")
-	if err != nil {
-		return fmt.Errorf("test failed: %w: %s", err, tail(text, 600))
+	s, _ := st.(*ampStarter)
+	if api, ok := st.(*ampAPI); ok {
+		fmt.Fprintf(a.stderr, "Asking Amp's API who the key is (GET /api/v2/actor, key from credential %s)\n", "heimdall-agent-"+agent.Name)
+		actor, err := api.Actor(ctx)
+		if err != nil {
+			return fmt.Errorf("test failed: %w", err)
+		}
+		fmt.Fprintf(a.stdout, "OK: Amp's API accepts the key (a %s).\n", actor.Type)
+		if miss := missingScopes(actor.Scopes); len(miss) > 0 {
+			fmt.Fprintf(a.stdout, "But it lacks %s: hand-offs need it to start threads and follow them. Give the token those scopes in Amp.\n", strings.Join(miss, ", "))
+		}
+		if api.cli == nil {
+			fmt.Fprintf(a.stdout, "The Amp CLI isn't installed at %s, so the hub can't list the projects threads start in: install it (see docs/deployment.md).\n", agent.Amp())
+			return nil
+		}
+		s = api.cli
+	} else {
+		fmt.Fprintf(a.stderr, "Running %s threads list --limit 1 (key from credential %s)\n", s.path, "heimdall-agent-"+agent.Name)
+		text, err := s.run(ctx, "", "threads", "list", "--limit", "1")
+		if err != nil {
+			return fmt.Errorf("test failed: %w: %s", err, tail(text, 600))
+		}
+		fmt.Fprintln(a.stdout, "OK: the Amp CLI ran and the key works.")
 	}
-	fmt.Fprintln(a.stdout, "OK: the Amp CLI ran and the key works.")
 	ps, err := s.listProjects(ctx)
 	if err != nil {
 		return fmt.Errorf("listing its projects failed: %w", err)
@@ -369,10 +402,16 @@ func newPersonalAmp(cfg config.Config) *personalAmp {
 }
 
 // starter is the agent's CLI, run as the user with key; ok is false for an
-// agent that isn't an Amp CLI one.
+// agent without an Amp CLI.
 func (p *personalAmp) starter(agent handoff.Agent, userID int64, key string) (*ampStarter, bool) {
-	svc, ok := agent.Starter.(*ampStarter)
-	if !ok || userID <= 0 || key == "" {
+	var svc *ampStarter
+	switch s := agent.Starter.(type) {
+	case *ampStarter:
+		svc = s
+	case *ampAPI:
+		svc = s.cli
+	}
+	if svc == nil || userID <= 0 || key == "" {
 		return nil, false
 	}
 	sum := sha256.Sum256([]byte(key))
@@ -399,8 +438,13 @@ func (p *personalAmp) starter(agent handoff.Agent, userID int64, key string) (*a
 	return &ampStarter{path: svc.path, key: key, home: filepath.Join(p.base, strconv.FormatInt(userID, 10)), shared: c}, true
 }
 
-// Starter implements web.PersonalAmp.
+// Starter implements web.PersonalAmp: for an API agent, Amp's API with the
+// user's key (and their CLI to list projects).
 func (p *personalAmp) Starter(agent handoff.Agent, userID int64, key string) handoff.Starter {
+	if api, ok := agent.Starter.(*ampAPI); ok && userID > 0 && key != "" {
+		cli, _ := p.starter(agent, userID, key)
+		return &ampAPI{key: key, hc: api.hc, orbSize: api.orbSize, mode: api.mode, cli: cli, base: api.base}
+	}
 	s, ok := p.starter(agent, userID, key)
 	if !ok {
 		return failingStarter{errors.New("amp: no Amp CLI for a personal key")}
@@ -411,6 +455,16 @@ func (p *personalAmp) Starter(agent handoff.Agent, userID int64, key string) han
 // Check implements web.PersonalAmp: like `agent test`, the key lists the
 // account's latest thread.
 func (p *personalAmp) Check(ctx context.Context, agent handoff.Agent, userID int64, key string) error {
+	if st, ok := p.Starter(agent, userID, key).(*ampAPI); ok {
+		actor, err := st.Actor(ctx)
+		if err != nil {
+			return err
+		}
+		if miss := missingScopes(actor.Scopes); len(miss) > 0 {
+			return fmt.Errorf("the key lacks %s: give it those scopes in Amp", strings.Join(miss, ", "))
+		}
+		return nil
+	}
 	s, ok := p.starter(agent, userID, key)
 	if !ok {
 		return errors.New("no Amp CLI is configured")

@@ -225,6 +225,7 @@ func (s *server) handoffBatchSend(w http.ResponseWriter, r *http.Request, v *aut
 			it.Result = "failed"
 			body.Fails++
 		} else {
+			s.trackThread(r.Context(), v, it.t, handoff.KindSecurity, it.RequestID, thread)
 			it.Result, it.Thread = "sent", handoff.ThreadURL(thread)
 			body.SentN++
 		}

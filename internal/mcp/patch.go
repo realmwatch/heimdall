@@ -312,6 +312,11 @@ type changeView struct {
 	At         time.Time `json:"at"`
 	FirstAt    time.Time `json:"first_at"`
 	Hosts      int       `json:"hosts"`
+	// Source is "tool" (the change-management tool) or "amp" (a
+	// hand-off's Amp thread, followed by Heimdall), and PRURL the pull
+	// request an Amp thread opened, once known.
+	Source string `json:"source"`
+	PRURL  string `json:"pr_url,omitempty"`
 }
 
 // hostProposals are the host's proposals, newest first, at most 20, and
@@ -325,7 +330,7 @@ func (s *Server) hostProposals(ctx context.Context, hostID int64) ([]changeView,
 	inFlight := false
 	for _, c := range cs {
 		v := changeView{ID: c.ExtID, Operations: c.Operations, State: c.State, InFlight: c.InFlight(), Auto: c.Auto, URL: c.URL,
-			Detail: c.Detail, At: c.At, FirstAt: c.FirstAt, Hosts: len(c.Hosts)}
+			Detail: c.Detail, At: c.At, FirstAt: c.FirstAt, Hosts: len(c.Hosts), Source: c.Source, PRURL: c.PRURL}
 		if v.Operations == nil {
 			v.Operations = []string{}
 		}

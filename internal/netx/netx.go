@@ -43,6 +43,9 @@ var UpgradeHosts = []string{"api.github.com", "github.com", "release-assets.gith
 // from FeedHosts so feed sync can never reach the identity provider.
 var EntraHosts = []string{"login.microsoftonline.com"}
 
+// AmpHosts are the only hosts Amp agents' API client may reach.
+var AmpHosts = []string{"ampcode.com"}
+
 // SlackHosts and DiscordHosts are the only hosts the Slack and Discord
 // notify destinations may reach (each destination gets its own client).
 // A generic [notify] webhook may reach its own URL's host only.

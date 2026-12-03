@@ -1064,6 +1064,9 @@ func (s *server) handoffSend(w http.ResponseWriter, r *http.Request, v *auth.Vie
 	}
 	thread, postErr := deliverHandoff(r.Context(), t.agent, msg)
 	s.auditHandoff(r, v, t, msg, id, target, postErr, thread, 0)
+	if postErr == nil {
+		s.trackThread(r.Context(), v, t, handoff.KindSecurity, id, thread)
+	}
 	result := "sent"
 	if postErr != nil {
 		result = "failed"

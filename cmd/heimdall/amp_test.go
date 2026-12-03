@@ -6,6 +6,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -92,19 +93,30 @@ func TestHandoffAgentsAmp(t *testing.T) {
 	}
 	cfg := config.Default()
 	cfg.Database = filepath.Join(dir, "heimdall.db")
-	cfg.Agents = []config.Agent{{Name: "amp", Kind: "amp", AmpPath: amp}, {Name: "amp-2", Kind: "amp", AmpPath: amp}, {Name: "amp-3", Kind: "amp", AmpPath: "/nonexistent/amp"}}
+	cfg.Agents = []config.Agent{{Name: "amp", Kind: "amp", AmpPath: amp}, {Name: "amp-2", Kind: "amp", AmpPath: amp}, {Name: "amp-3", Kind: "amp", AmpPath: "/nonexistent/amp", Transport: "cli"},
+		{Name: "amp-4", Kind: "amp", AmpPath: "/nonexistent/amp", OrbSize: "a1.small"}}
 	t.Setenv("HEIMDALL_AGENT_AMP_FILE", key)
 	t.Setenv("HEIMDALL_AGENT_AMP_3_FILE", key)
+	t.Setenv("HEIMDALL_AGENT_AMP_4_FILE", key)
 	t.Setenv("STATE_DIRECTORY", "")
 	var logs bytes.Buffer
 	agents := handoffAgents(cfg, slog.New(slog.NewTextHandler(&logs, nil)))
-	if len(agents) != 1 || agents[0].Name != "amp" || !agents[0].IsAmp() {
+	if len(agents) != 2 || agents[0].Name != "amp" || !agents[0].IsAmp() || agents[1].Name != "amp-4" {
 		t.Fatalf("agents %+v", agents)
 	}
-	if s := agents[0].Starter.(*ampStarter); s.key != "sgamp_test_key" || s.home != filepath.Join(dir, "amp") {
-		t.Errorf("starter %+v", s)
+	// The API by default, with the CLI to list projects.
+	api := agents[0].Starter.(*ampAPI)
+	if s := api.cli; api.key != "sgamp_test_key" || s == nil || s.key != "sgamp_test_key" || s.home != filepath.Join(dir, "amp") {
+		t.Errorf("starter %+v", api)
 	}
-	// amp-2 has no key and amp-3 no CLI: both left out and logged.
+	// Without the CLI, an API agent still starts threads, but can't list
+	// projects.
+	if api4 := agents[1].Starter.(*ampAPI); api4.cli != nil || api4.orbSize != "a1.small" {
+		t.Errorf("amp-4 %+v", api4)
+	} else if _, err := api4.Projects(t.Context()); !errors.Is(err, errNoAmpCLI) {
+		t.Errorf("projects without the CLI: %v", err)
+	}
+	// amp-2 has no key, and amp-3 (transport = "cli") no CLI: both left out and logged.
 	if l := logs.String(); !strings.Contains(l, "agent=amp-2") || !strings.Contains(l, "agent set-key amp-2") || !strings.Contains(l, "isn't installed at /nonexistent/amp") {
 		t.Errorf("log:\n%s", l)
 	}

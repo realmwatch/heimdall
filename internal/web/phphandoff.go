@@ -435,6 +435,9 @@ func (s *server) phpHandoffSend(w http.ResponseWriter, r *http.Request, v *auth.
 		return
 	}
 	thread, postErr := deliverHandoff(r.Context(), t.agent, msg)
+	if postErr == nil {
+		s.trackThread(r.Context(), v, t, handoff.KindPHP, id, thread)
+	}
 	branches := target.Branches
 	if branches == nil {
 		branches = []string{}

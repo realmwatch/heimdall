@@ -204,3 +204,36 @@ func TestEnvRing(t *testing.T) {
 		}
 	}
 }
+
+// A hand-off's Amp thread shows in the host's proposals with its source
+// and pull request; the tool can't report under its id.
+func TestHostProposalsAmp(t *testing.T) {
+	e := newEnv(t)
+	ctx := t.Context()
+	now := time.Now()
+	_, local := storetest.SeedKernelCases(t, e.st, "acme", now)
+	const thread = "T-12345678-aaaa-bbbb-cccc-000000000001"
+	th := store.AmpThread{ThreadID: thread, OrgID: local.OrgID, HostID: local.ID, SiteRoot: "/srv/app", Repo: "https://github.com/acme/app",
+		Kind: "security", RequestID: "0123456789abcdef", Agent: "amp", StartedBy: "jane", StartedAt: now, NextPollAt: now}
+	if _, err := e.st.AddAmpThread(ctx, th); err != nil {
+		t.Fatal(err)
+	}
+	th, _ = e.st.AmpThreadByID(ctx, thread)
+	pr := "https://github.com/acme/app/pull/4"
+	if err := e.st.UpdateAmpThread(ctx, th, store.AmpThreadUpdate{State: "idle", PRURL: pr, NextPoll: now, Finished: true, Change: store.ChangeDone, Detail: "PR: " + pr}, now.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	hd := e.tool("host", map[string]any{"host": local.Name})["data"].(map[string]any)
+	props, _ := hd["proposals"].([]any)
+	if len(props) != 1 {
+		t.Fatalf("proposals %v", hd["proposals"])
+	}
+	p := props[0].(map[string]any)
+	if p["source"] != "amp" || p["pr_url"] != pr || p["action"] != "handoff.security" || p["state"] != "done" || p["id"] != "amp:"+thread {
+		t.Errorf("amp proposal %v", p)
+	}
+	tok := e.changeToken("acme")
+	if w := e.report(tok, changeJSON("running", now.UTC().Format(time.RFC3339), "id", `"amp:`+thread+`"`, "hosts", `["`+local.Name+`"]`)); w.Code == http.StatusNoContent {
+		t.Error("the tool overwrote an Amp thread's proposal")
+	}
+}
