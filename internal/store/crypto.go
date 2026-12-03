@@ -59,7 +59,10 @@ type HostCrypto struct {
 	// TLSAccept is whether nginx accepted a handshake offering only
 	// each of TLSAccepts; a probe the collector couldn't run is absent.
 	TLSAccept map[string]bool `json:"tls_accept,omitempty"`
-	SeenAt    time.Time       `json:"-"`
+	// Traffic is what TLS connections negotiated (tlstraffic.go); nil:
+	// not reported (no nginx, or a collector before 0.5.57).
+	Traffic *CryptoTraffic `json:"traffic,omitempty"`
+	SeenAt  time.Time      `json:"-"`
 }
 
 // TLSAccepts are the collector's acceptance probes: TLS 1.0, TLS 1.1, a

@@ -345,8 +345,23 @@ its pending updates are likely incomplete (report.AptStaleAfter). */}}
   </tbody></table></div>{{else}}<p class="muted small">No handshake: nothing listens on 443, openssl isn't installed, or no site has a name.</p>{{end}}
   {{with .Nginx}}<p class="small">nginx's settings: {{range .}}{{template "cryptoalg" .Algorithm}}{{if .Refused}} <span class="muted small">(OpenSSL refuses it)</span>{{end}} {{end}}</p>{{end}}
   {{if or .OpenSSL .AcceptText}}<p class="small muted">{{with .OpenSSL}}OpenSSL {{.}}. {{end}}{{with .AcceptText}}Probes: {{.}}.{{end}}</p>{{end}}
+  {{with .Traffic}}{{template "cryptotraffic" .}}{{end}}
   </details>
 </section>{{end}}{{end}}
+
+{{/* cryptotraffic: what a host's TLS requests negotiated over the last
+     day (cryptoinv.Traffic). */}}
+{{define "cryptotraffic"}}<h3 id="crypto-traffic">TLS as negotiated, last day</h3>
+  {{if .Counted}}{{if .Requests}}<p class="small"><b>{{.Requests}}</b> TLS request{{if ne .Requests 1}}s{{end}}: <span class="pill {{if .FewPQ}}warn{{else}}ok{{end}}">{{.PQText}} post-quantum</span>{{if .OldProtocol}} <span class="pill bad">{{.OldProtocol}} on TLS 1.0/1.1</span>{{end}}</p>
+  <dl class="crypto-facts crypto-traffic">
+    <dt>Key exchange</dt><dd>{{range .Groups}}{{template "cryptoalg" .Algorithm}} <span class="muted small">{{.Share}}%</span> {{end}}</dd>
+    <dt>Protocol</dt><dd>{{range .Protocols}}{{template "cryptoalg" .Algorithm}} <span class="muted small">{{.Share}}%</span> {{end}}</dd>
+    <dt>Cipher</dt><dd>{{range .Ciphers}}{{template "cryptoalg" .Algorithm}} <span class="muted small">{{.Share}}%</span> {{end}}</dd>
+  </dl>
+  {{with .OldNames}}<p class="small crypto-warn">Still asked for with TLS 1.0 or 1.1: {{range $i, $n := .}}{{if $i}}, {{end}}{{$n.Name}} <span class="muted">×{{$n.N}}</span>{{end}}</p>{{end}}
+  {{else}}<p class="muted small">The log is there, but had no TLS requests in the last day.</p>{{end}}
+  {{else if eq .Log "unreadable"}}<p class="muted small">The TLS log is there, but the collector's user can't read it.</p>
+  {{else}}<p class="muted small">Not logged: nginx.tls_log adds the log that counts it.</p>{{end}}{{end}}
 
 {{/* collectorgap: hosts whose collector is too old to report some of what
      the hub shows (web.collectorGap), with how to upgrade them. */}}

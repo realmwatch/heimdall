@@ -414,6 +414,7 @@ Most features need a collector at least as new as the release that added them. U
 
 | Feature | Collector | Without it |
 |---|---|---|
+| TLS as negotiated | 0.5.57 | what nginx's TLS requests really negotiate (post-quantum share, TLS 1.0/1.1 clients), from the log `nginx.tls_log` adds |
 | TLS acceptance tests and SSH host key files | 0.5.53 | nginx's TLS 1.0/1.1, 3DES and RSA key exchange read "not tested"; which host key files sshd loads |
 | Cryptographic inventory | 0.5.52 | no SSH or TLS algorithms, host keys or certificates on /crypto |
 | SSH login key types | 0.5.52, with the login watch on | which SSH key types people log in with |
@@ -737,6 +738,8 @@ Each push (collector 0.5.52 and later) also says which algorithms the server's S
 - **What nginx accepts** (0.5.53): four more handshakes with the first name that answered, 3 seconds each, offering only TLS 1.0, only TLS 1.1, only a 3DES suite and only RSA key-exchange suites (at OpenSSL security level 0, so the client side doesn't refuse them first): `tlsaccept=tls1:0,tls1_1:0,3des:0,rsakex:1`, `-` where this openssl can't offer it.
 
 `heimdall-collect --crypto` prints it, for example `v1 hostkey=ED25519:256 hostkey=RSA:3072 sshsrc=g kex=mlkem768x25519-sha256,sntrup761x25519-sha512,curve25519-sha256 ... sshhostkeys=- sshver=9.6p1 loginkeys=ED25519:14 nginxtls=protocols:TLSv1.2,TLSv1.3;curves:;ciphers: openssl=3.0.13 tls=example.com|TLSv1.3|TLS_AES_256_GCM_SHA384|X25519|ECDSA:256|ecdsa-with-SHA384|1803729600 tlsaccept=tls1:0,tls1_1:0,3des:0,rsakex:0`, with `-` for anything unknown. It's sent as `X-Heimdall-Crypto`, a header like the others, at most 6000 characters.
+
+**TLS as negotiated** (0.5.57): where nginx logs what each TLS request negotiated to `/var/log/heimdall-tls/tls.log` (the `nginx.tls_log` change; see [Cryptographic inventory](crypto.md#tls-as-negotiated)), the collector counts the last 24 hours of it and `tls.log.1`, at most 500,000 lines: requests by protocol, cipher and key exchange group (at most 12 each, most used first) and the site names still asked for with TLS 1.0 or 1.1. Counts only, never an address, path or user agent. `heimdall-collect --tls-traffic` prints it, for example `v1 log=ok n=3200 proto=TLSv1.3:3100,TLSv1.2:100 cipher=TLS_AES_128_GCM_SHA256:2900,... group=X25519MLKEM768:2000,x25519:1200`, or `v1 log=none` (nginx, no log) or `v1 log=unreadable`; nothing without nginx. It's sent as `X-Heimdall-TLS-Traffic`, at most 3000 characters.
 
 ## Exit codes & messages
 

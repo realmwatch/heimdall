@@ -209,6 +209,7 @@ func (h *Handler) recordCrypto(ctx context.Context, log *slog.Logger, host store
 		log.Warn("ignored a malformed " + CryptoHeader + " header")
 		return
 	}
+	c.Traffic = parseTLSTraffic(r.Header.Values(TLSTrafficHeader))
 	if err := h.store.SetHostCrypto(ctx, host.ID, c, h.acc.Now()); err != nil {
 		log.Warn("crypto inventory not recorded", "err", err)
 	}

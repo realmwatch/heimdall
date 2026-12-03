@@ -76,12 +76,13 @@ With a [change-management tool](integrations.md) linked (`[change_link] action_u
 | nginx still allows old TLS protocols or ciphers | `nginx.tls_profile`, `profile=intermediate` | Rewrites the old `ssl_protocols`/`ssl_ciphers` wherever they're set (adding `ssl_protocols` where nginx uses its old default) to Mozilla's intermediate profile, reloads, and checks that TLS 1.0, 1.1 and 3DES are refused. Very old clients lose access. | Yes |
 | Old SSH host key files nothing uses (DSA) | `ssh.hostkey_remove`, `type=dsa` | Checks sshd doesn't load the DSA key, then moves its files to a backup folder | Yes |
 | sshd offers weak algorithms (set in `sshd_config`) | `ssh.crypto_defaults`, none | Drops the `sshd_config` lines that turn on algorithms outside OpenSSH's defaults, checks the config and reloads sshd | No: one host at a time |
+| What TLS visitors really get isn't logged | `nginx.tls_log`, none | Adds the `heimdall_tls` log format and an `access_log` for it to each TLS server, plus a daily logrotate rule, checks nginx's config and reloads it (see [TLS as negotiated](#tls-as-negotiated)) | Yes |
 
 A host gets the button only when the action would change something there: `ssh.crypto_defaults` only when `sshd_config` itself sets a weak algorithm (OpenSSH's own defaults are nothing to drop), and `ssh.hostkey_remove` only for a leftover DSA key. When `sshd_config` turns `ssh-rsa` or `ssh-dss` back on, the issue warns that an old client (a deploy tool, a CI runner, an old SSH library) probably needs it: check before proposing. Heimdall can't see which signature algorithm clients use.
 
 The host page's card has one button per issue. On the Crypto page, each host in **Which hosts** has its own, and an action listed in `bulk_actions` also gets **Propose fix for N hosts**: one link per org, `{host}` empty and `{params}` `hosts=web-01,web-02` plus the action's own. Viewers, and hubs without `action_url`, see no buttons.
 
-Each issue has a stable `kind` in the MCP `host` tool's `crypto.issues`, so the tool can check after its next report that a fix cleared it: `tls_old_protocols`, `tls_weak_negotiated`, `ssh_weak_algs`, `ssh_dsa_hostkey`, `ssh_leftover_hostkey` (another weak key file, not DSA), `ssh_unknown`, `rsa_2048`, `tls_no_pq`, `ssh_no_pq` and `ssh_weak_login_keys`. An issue a button fixes also has its `action`, and a `warning` when there's something to check first.
+Each issue has a stable `kind` in the MCP `host` tool's `crypto.issues`, so the tool can check after its next report that a fix cleared it: `tls_old_protocols`, `tls_weak_negotiated`, `ssh_weak_algs`, `ssh_dsa_hostkey`, `ssh_leftover_hostkey` (another weak key file, not DSA), `ssh_unknown`, `rsa_2048`, `tls_no_pq`, `ssh_no_pq`, `ssh_weak_login_keys`, `tls_traffic_unlogged` (nginx serves TLS, 1.21.5 or later, and nothing logs what it negotiates) and `tls_traffic_unreadable` (the log is there, but the collector can't read it). An issue a button fixes also has its `action`, and a `warning` when there's something to check first.
 
 With the [Cloudflare integration](cloudflare.md), an issue about site names that Cloudflare proxies says so: visitors see Cloudflare's certificate and get post-quantum TLS at Cloudflare's edge, so what's left is the hop from Cloudflare to the server.
 
@@ -94,6 +95,42 @@ The host page's **Cryptography** card says whether sshd offers a post-quantum ke
 
 Post-quantum signatures (ML-DSA certificates) aren't something public certificate authorities issue yet, so certificates are judged by today's statuses only.
 
+## TLS as negotiated
+
+The collector's handshakes say what nginx *can* do. What visitors (or Cloudflare, in front of it) actually negotiate comes from a log, which the change-management action `nginx.tls_log` adds (or by hand, from the fix on the issue): one line per TLS request with nothing but the time, the site name, the protocol, the cipher and the key exchange group.
+
+```nginx
+# http {}  (nginx 1.21.5 or later: $ssl_curve)
+log_format heimdall_tls '$time_iso8601 $server_name $ssl_protocol $ssl_cipher $ssl_curve';
+# each TLS server {}: access_log in http {} doesn't reach servers that set their own
+access_log /var/log/heimdall-tls/tls.log heimdall_tls;
+```
+
+The directory is `root:heimdall` 0750 and the files 0640, so the collector's unprivileged user reads them. From collector 0.5.57 on it reads `tls.log` and `tls.log.1`, keeps the last 24 hours, and sends the hub counts only (`X-Heimdall-TLS-Traffic`): by protocol, cipher and group, at most 12 each, and the site names still asked for with TLS 1.0 or 1.1. Never an address, a path or a user agent. Groups OpenSSL can't name come as hex and the hub names them (`0x11ec` is `X25519MLKEM768`, `0x11eb` `SecP256r1MLKEM768`, `0x11ed` `SecP384r1MLKEM1024`, `0x6399` the obsolete `X25519Kyber768Draft00`; others count as `other`).
+
+What it adds:
+
+- The host card's **TLS as negotiated, last day**: requests, the post-quantum share, and the groups, protocols and ciphers with their shares.
+- **Clients still on TLS 1.0 or 1.1** make the old-protocols issue *accepted now* (whatever the probes said) and add a warning: those clients stop connecting once it's off, so check who they are first.
+- **The no-post-quantum TLS issue** says what the log saw ("the TLS log agrees: none of 3,200 TLS requests…"); a host whose own handshake didn't run but whose log shows 100 or more requests and almost none post-quantum gets the issue from the log alone.
+- On the Crypto page, a **TLS as visitors get it** line in post-quantum readiness: the fleet's share, the TLS 1.0/1.1 requests, and how many hosts aren't counted.
+
+A host behind Cloudflare whose log shows little post-quantum while its own handshake does: Cloudflare's [post-quantum to origin](#edge-cloudflare) is probably `supported` (only when the server asks) rather than `preferred`.
+
+## Edge (Cloudflare)
+
+With the [Cloudflare integration](cloudflare.md), the Crypto page's **Edge (Cloudflare)** section shows each zone whose names lead to your hosts: SSL/TLS mode (how Cloudflare reaches the server), minimum TLS version, TLS 1.3, post-quantum key agreement to the server, DNSSEC and the edge certificates' key types. The sync reads them with the read-only token's existing permissions (Zone Settings Read; DNSSEC with Zone or DNS Read; certificates with SSL and Certificates Read); a setting the token can't read shows `?` and raises nothing.
+
+| Kind | When | Fix (in Cloudflare) |
+|---|---|---|
+| `cf_ssl_flexible` | SSL/TLS mode is Off or Flexible: Cloudflare reaches the server in plain HTTP | SSL/TLS, Overview: Full (strict) |
+| `cf_min_tls_old` | Minimum TLS version is 1.0 or 1.1 | Edge Certificates, Minimum TLS Version: 1.2 |
+| `cf_tls13_off` | TLS 1.3 is off, so browsers get no post-quantum key agreement from the edge | Edge Certificates, TLS 1.3: On |
+| `cf_origin_no_pq` | Post-quantum to origin (`origin_post_quantum_encryption`) is off | `preferred` (Cloudflare opens with a post-quantum key share; `supported` waits for the server to ask) |
+| `cf_no_dnssec` | DNSSEC is disabled | DNS, Settings, DNSSEC, then the DS record at the registrar |
+
+Post-quantum readiness gets a **Cloudflare to your servers** line: how many zones prefer post-quantum key agreement with the origin. Heimdall only reads these settings; it never changes them.
+
 ## The Crypto page
 
 **Crypto** in the sidebar shows, for the hosts you can see:
@@ -104,12 +141,12 @@ Post-quantum signatures (ML-DSA certificates) aren't something public certificat
 - **Every algorithm in use,** folded, grouped by where it's used (SSH keys, what sshd offers, TLS certificates, TLS as negotiated, nginx's settings), weak first, with what it is (a TLS suite's key exchange and cipher, say) and on how many hosts. Filter by status (`/crypto?status=weak`). A **Q** marks quantum-vulnerable algorithms.
 - **In the news:** with [threat news](threat-news.md) on, an algorithm whose name or family a live incident mentions (for example "ML-KEM", "Kyber", "RSA-2048" or "SHA-1") gets an **in the news** pill linking to the incident. Bare "RSA" and "DSA" don't count: they'd match every RSA Conference story and every Debian Security Advisory (DSA-1234-1).
 
-The MCP `host` tool returns the same inventory as `crypto`, each item with its area, where it's used, family, status and flags.
+The MCP `host` tool returns the same inventory as `crypto`, each item with its area, where it's used, family, status and flags, and `crypto.traffic` (what the TLS log counted). The `crypto_fleet` tool returns the fleet's: `crypto.edge` (each zone's settings and `cf_*` issues) and `crypto.traffic` (totals and per host).
 
 ## Limits
 
 - **Only SSH and what nginx serves on 443.** Other TLS servers (mail, databases, other ports), DKIM keys, apt repository signing keys and application keys (JWT, Laravel Passport) aren't inventoried yet.
-- **Behind a CDN or load balancer,** visitors see the edge's certificate and key exchange, not the origin's. The inventory is the origin's, from the server itself.
+- **Behind a CDN or load balancer,** visitors see the edge's certificate and key exchange, not the origin's. The inventory is the origin's, from the server itself; for Cloudflare, the [edge section](#edge-cloudflare) covers the other side.
 - **SSH lists without `sshd -G`** are worked out from `sshd_config` and OpenSSH's defaults for its version, which a distro's patches could change. `Match` blocks are skipped.
 - **The acceptance probes** test the first site name only, and only what this server's openssl can offer: a probe it can't run is "not tested".
 - **Login key types need the login watch,** and cover today and yesterday.
