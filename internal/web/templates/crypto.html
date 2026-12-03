@@ -1,4 +1,4 @@
-{{define "content"}}{{with .Body}}
+{{define "content"}}{{$csrf := .CSRF}}{{with .Body}}
 <div class="head">
   <h1>Cryptography</h1>
   {{if .ShowOrgs}}
@@ -17,7 +17,23 @@
 
 {{template "collectorgap" .CollectorGap}}
 {{if not .Reported}}<p class="empty">No host has reported its cryptography yet: it needs collector 0.5.52 or later.{{if .Hosts}} {{.Hosts}} host{{if ne .Hosts 1}}s{{end}} to update.{{end}}</p>{{else}}
-<p class="small muted crypto-scope">{{.Reported}} of {{.Hosts}} host{{if ne .Hosts 1}}s{{end}} reporting{{if lt .Reported .Hosts}}; the rest need collector 0.5.52 or later{{end}}.</p>
+<p class="small muted crypto-scope">{{.Reported}} of {{.Hosts}} host{{if ne .Hosts 1}}s{{end}} reporting{{if lt .Reported .Hosts}}; the rest need collector 0.5.52 or later{{end}}. <a href="{{.CBOMURL}}" download title="Every algorithm, protocol, certificate and public key in use, as a CycloneDX 1.6 CBOM (names, sizes and dates; never a key)">Download the CBOM</a></p>
+
+<section class="card crypto-readiness" id="crypto-policy" aria-labelledby="crypto-ready-h">
+  <h2 id="crypto-ready-h">Post-quantum readiness by host</h2>
+  <ul class="crypto-ready-strip">{{range .Readiness}}<li class="pq-{{.State}}"><a href="{{.URL}}"{{if eq .State $.Body.PQState}} aria-current="true"{{end}}><strong>{{.N}}</strong> {{.Label}}</a></li>{{end}}</ul>
+  <p class="small muted">Ready: every key exchange it uses resists a quantum computer. A config change: its software can, a setting is in the way. An OS upgrade: its OpenSSL (3.5 for TLS) or OpenSSH (8.5 for SSH) is too old, one LTS at a time.</p>
+  {{range .Policies}}<form method="post" action="/crypto/policy" class="filter crypto-policy">
+    <input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="org" value="{{.Slug}}">
+    <label>{{if $.Body.ShowOrgs}}{{.Name}}'s policy{{else}}Policy{{end}}
+      <select name="policy"{{if not .CanEdit}} disabled{{end}}>
+        <option value="practical"{{if eq .Policy "practical"}} selected{{end}}>Practical: hybrid ML-KEM-768 key exchange</option>
+        <option value="cnsa2"{{if eq .Policy "cnsa2"}} selected{{end}}>CNSA 2.0: ML-KEM-1024, AES-256, SHA-384</option>
+      </select>
+    </label>
+    {{if .CanEdit}}<button type="submit">Save</button>{{else}}<span class="small muted">an org admin can change it</span>{{end}}
+  </form>{{end}}
+</section>
 
 <section class="crypto-issues" aria-labelledby="crypto-issues-h">
   <h2 id="crypto-issues-h">What to fix <span class="muted small">{{len .Issues}}</span></h2>
@@ -45,8 +61,8 @@
   <button type="submit">Find</button>
 </form>
 
-{{if or .Alg .Family .NoPQ}}<section class="card crypto-hits" aria-labelledby="crypto-hits-h">
-  <h2 id="crypto-hits-h">{{if .Alg}}Hosts using <code>{{.Alg}}</code>{{else if eq .NoPQ "ssh"}}Hosts whose sshd offers no post-quantum key exchange{{else if eq .NoPQ "tls"}}Hosts where no site name negotiated a post-quantum group{{else}}Hosts using the {{.Family}} family{{end}} <span class="muted small">{{len .Hits}}</span></h2>
+{{if or .Alg .Family .NoPQ .PQState}}<section class="card crypto-hits" aria-labelledby="crypto-hits-h">
+  <h2 id="crypto-hits-h">{{if .Alg}}Hosts using <code>{{.Alg}}</code>{{else if .PQState}}Post-quantum: {{pqLabel .PQState}}{{else if eq .NoPQ "ssh"}}Hosts whose sshd offers no post-quantum key exchange{{else if eq .NoPQ "tls"}}Hosts where no site name negotiated a post-quantum group{{else}}Hosts using the {{.Family}} family{{end}} <span class="muted small">{{len .Hits}}</span></h2>
   {{if eq .NoPQ "ssh"}}<p class="small muted">OpenSSH 8.5 and later offer sntrup761x25519-sha512 by default, 9.9 and later mlkem768x25519-sha256: older OpenSSH needs an OS upgrade. Hosts whose SSH lists are unknown aren't counted here.</p>{{else if eq .NoPQ "tls"}}<p class="small muted">nginx offers X25519MLKEM768 when it's built with OpenSSL 3.5 or later and <code>ssl_ecdh_curve</code> lists it (<code>X25519MLKEM768:X25519</code>).</p>{{end}}
   {{if .Hits}}<div class="scroll"><table class="small"><thead><tr>{{if .ShowOrgs}}<th>Org</th>{{end}}<th>Host</th><th>Where</th></tr></thead><tbody>
   {{range .Hits}}<tr>{{if $.Body.ShowOrgs}}<td>{{.Org}}</td>{{end}}<td><a href="{{.URL}}">{{.Name}}</a></td><td>{{join .Uses "; "}}</td></tr>{{end}}

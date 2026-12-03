@@ -15,16 +15,19 @@ type CollectorFeature struct {
 
 // Collector feature keys used elsewhere (crypto notes, /crypto's banner).
 const (
-	FeatureTLSProbes  = "tls-probes"
-	FeatureCrypto     = "crypto"
-	FeatureLoginKeys  = "login-keys"
-	FeatureTLSTraffic = "tls-traffic"
+	FeaturePQInventory = "pq-inventory"
+	FeatureTLSProbes   = "tls-probes"
+	FeatureCrypto      = "crypto"
+	FeatureLoginKeys   = "login-keys"
+	FeatureTLSTraffic  = "tls-traffic"
 )
 
 // CollectorFeatures are the Linux collector's features by the release that
 // added them, newest first. Each Since is the first tag whose collector
 // sends it (TestCollectorFeatures checks none is past CollectorChanged).
 var CollectorFeatures = []CollectorFeature{
+	{FeaturePQInventory, "Post-quantum inventory", "v0.5.57",
+		"TLS on mail, database and LDAP ports, VPNs, apt signing keys, apps' public keys, and which certificates certbot can reissue"},
 	{FeatureTLSTraffic, "TLS as negotiated", "v0.5.57",
 		"what nginx's TLS requests really negotiate (how much is post-quantum, who still uses TLS 1.0 or 1.1), from the log nginx.tls_log adds"},
 	{FeatureTLSProbes, "TLS acceptance tests and SSH host key files", "v0.5.53",

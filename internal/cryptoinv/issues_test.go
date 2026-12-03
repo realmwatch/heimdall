@@ -66,7 +66,7 @@ func TestInferredSSH(t *testing.T) {
 	// OpenSSH 8.2 (Ubuntu 20.04): no PQ, and ssh-rsa by default.
 	c.SSHVersion = "8.2p1"
 	inv = Analyze(c, "")
-	if inv.SSHState() != "no-pq" || issue(inv, IssueSSHNoPQ).Verdict != VerdictPlan {
+	if inv.SSHState() != "no-pq" || issue(inv, IssueSSHNoPQ).Key != "" || !strings.Contains(issue(inv, IssuePQOSOld).Detail, "OpenSSH 8.2p1 has no post-quantum") {
 		t.Errorf("8.2: %s", issueKeys(inv))
 	}
 	if w := issue(inv, IssueSSHWeak); !strings.Contains(w.Detail, "ssh-rsa") || !strings.Contains(w.Detail, "OpenSSH 8.2p1's defaults") ||
@@ -142,7 +142,7 @@ func TestTLSProbes(t *testing.T) {
 		t.Errorf("all refused: %+v", i)
 	}
 	// Ranking: the leftover, RSA-2048 and post-quantum plans after.
-	if got := issueKeys(Analyze(c, "9.6p1")); got != "ssh-leftover:leftover tls-old:refused rsa-2048:plan tls-no-pq:plan" {
+	if got := issueKeys(Analyze(c, "9.6p1")); got != "ssh-leftover:leftover tls-old:refused pq-os-old:plan tls-no-pq:plan rsa-2048:plan" {
 		t.Errorf("order: %s", got)
 	}
 	r := issue(Analyze(c, "9.6p1"), IssueRSA2048)

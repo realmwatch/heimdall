@@ -29,7 +29,7 @@ export LC_ALL=C
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 
-VERSION=0.5.56
+VERSION=0.5.57
 FORMAT=heimdall.snapshot/v4
 
 die() { printf 'heimdall-collect: %s\n' "$*" >&2; exit 1; }
@@ -1069,13 +1069,18 @@ crypto_listening() {
 		END { exit !found }'
 }
 
-# crypto_tls NAME: "<proto>|<cipher>|<group>|<TYPE>:<bits>|<sigalg>|<notAfter>"
-# for a TLS handshake with 127.0.0.1:443 naming NAME (SNI), "-" for each
-# part unknown; nothing when the handshake fails. HEIMDALL_OPENSSL is for
+# crypto_tls NAME [PORT [STARTTLS]]: "<proto>|<cipher>|<group>|<TYPE>:<bits>|<sigalg>|<notAfter>"
+# for a TLS handshake with 127.0.0.1:443 (or PORT, upgrading with
+# s_client's -starttls STARTTLS) naming NAME (SNI), "-" for each part
+# unknown; nothing when the handshake fails. HEIMDALL_OPENSSL is for
 # tests.
 crypto_tls() {
 	ossl=${HEIMDALL_OPENSSL:-openssl}
-	o=$(timeout 5 "$ossl" s_client -connect "127.0.0.1:${HEIMDALL_TLS_PORT:-443}" -servername "$1" </dev/null 2>&1) || true
+	if [ -n "${3:-}" ]; then
+		o=$(timeout 5 "$ossl" s_client -connect "127.0.0.1:$2" -servername "$1" -starttls "$3" </dev/null 2>&1) || true
+	else
+		o=$(timeout 5 "$ossl" s_client -connect "127.0.0.1:${2:-${HEIMDALL_TLS_PORT:-443}}" -servername "$1" </dev/null 2>&1) || true
+	fi
 	s=$(printf '%s\n' "$o" | awk '
 		/^New, / { p = $2; c = $5; sub(/,$/, "", p) }
 		/^ *Protocol *: / { if (p == "" || p == "(NONE)") p = $3 }
@@ -1133,6 +1138,138 @@ crypto_accept() {
 	printf 'tlsaccept=%s\n' "$out"
 }
 
+# crypto_services NAME: "svc=<port>|<kind>|<proto>|<cipher>|<group>|<TYPE>:<bits>|<sigalg>|<notAfter>"
+# for each TLS service other than nginx's 443 listening here: mail,
+# databases and LDAP through STARTTLS, and the ports that speak TLS from
+# the start. NAME is the SNI name to send. 5 seconds each.
+crypto_services() {
+	for s in 25:smtp:smtp 587:submission:smtp 110:pop3:pop3 143:imap:imap 389:ldap:ldap 5432:postgres:postgres \
+		3306:mysql:mysql 465:smtps: 636:ldaps: 993:imaps: 995:pop3s: 8443:https-alt:; do
+		port=${s%%:*} rest=${s#*:}
+		kind=${rest%%:*} st=${rest#*:}
+		crypto_listening "$port" || continue
+		r=$(crypto_tls "$1" "$port" "$st" | tr -cd 'A-Za-z0-9._@+=:,|-') || continue
+		[ -n "$r" ] || continue
+		printf 'svc=%s|%s|%s\n' "$port" "$kind" "$r"
+	done
+}
+
+# crypto_aptkeys: "aptkey=<file>|<TYPE>:<bits>" for each primary key in
+# apt's keyrings: trusted.gpg, trusted.gpg.d, /etc/apt/keyrings and any
+# keyring a source names with signed-by. Public keys only, through gpg
+# --show-keys in a throwaway home. HEIMDALL_APT_DIR and HEIMDALL_GPG are
+# for tests.
+crypto_aptkeys() {
+	apt=${HEIMDALL_APT_DIR:-/etc/apt}
+	gpg=${HEIMDALL_GPG:-gpg}
+	have "$gpg" || return 0
+	home=$(mktemp -d 2>/dev/null) || return 0
+	{
+		for f in "$apt/trusted.gpg" "$apt"/trusted.gpg.d/* "$apt"/keyrings/*; do
+			printf '%s\n' "$f"
+		done
+		cat "$apt/sources.list" "$apt"/sources.list.d/*.list "$apt"/sources.list.d/*.sources 2>/dev/null |
+			sed -n 's/.*[Ss]igned-[Bb]y[=:] *\(\/[^] ,]*\).*/\1/p'
+	} | awk '!seen[$0]++' | while IFS= read -r f; do
+		if [ ! -f "$f" ] || [ ! -r "$f" ]; then continue; fi
+		b=${f##*/}
+		case $b in *[!A-Za-z0-9._@+-]*) continue ;; esac
+		"$gpg" --homedir "$home" --batch --no-autostart --show-keys --with-colons "$f" 2>/dev/null |
+			awk -F: -v b="$b" '$1 == "pub" {
+				a = $4; t = (a == 1 || a == 2 || a == 3) ? "RSA" : a == 17 ? "DSA" : a == 19 ? "ECDSA" : a == 22 ? "EDDSA" : (a == 16 || a == 20) ? "ELGAMAL" : "-"
+				if (t == "EDDSA") t = (tolower($17) ~ /448/) ? "ED448" : "ED25519"
+				n = ($3 ~ /^[0-9]+$/) ? $3 : "-"
+				if (t != "-") printf "aptkey=%s|%s:%s\n", b, t, n
+			}'
+	done | head -n 25
+	rm -rf "$home"
+}
+
+# crypto_appkeys: "appkey=<root>|passport|<TYPE>:<bits>" for each site in
+# a snapshot on stdin with a readable Laravel Passport public key
+# (storage/oauth-public.key). The private key is never opened.
+crypto_appkeys() {
+	ossl=${HEIMDALL_OPENSSL:-openssl}
+	if ! have "$ossl"; then
+		cat >/dev/null
+		return 0
+	fi
+	sed -n 's/^ *{"root": "\([^"]*\)", "document_root".*/\1/p' | head -n 50 | while IFS= read -r root; do
+		case $root in /*) ;; *) continue ;; esac
+		case $root in *[!A-Za-z0-9._/@+-]*) continue ;; esac
+		f=$root/storage/oauth-public.key
+		if [ ! -f "$f" ] || [ ! -r "$f" ]; then continue; fi
+		k=$("$ossl" pkey -pubin -in "$f" -noout -text 2>/dev/null | awk '
+			/Modulus/ { t = "RSA" } /ASN1 OID/ { t = "ECDSA" } /ED25519/ { t = "ED25519"; b = 256 } /ED448/ { t = "ED448"; b = 456 }
+			/Public-Key: \(/ && b == "" { b = $0; sub(/.*\(/, "", b); sub(/ bit.*/, "", b) }
+			END { if (t == "") exit 1; if (b !~ /^[0-9]+$/) b = "-"; printf "%s:%s", t, b }') || continue
+		printf 'appkey=%s|passport|%s\n' "$root" "$k"
+	done | head -n 10
+}
+
+# crypto_certbot: "certbot=<name>|<key type>|<domain>,..." for each
+# certificate lineage certbot renews, from its renewal/<name>.conf (which
+# is readable; the keys under live/ and archive/ aren't): its key_type
+# ("-" when unset: RSA, certbot's default before 2.0) and the domains its
+# webroot map names ("-" for none). HEIMDALL_LE_DIR is for tests.
+crypto_certbot() {
+	for f in "${HEIMDALL_LE_DIR:-/etc/letsencrypt}"/renewal/*.conf; do
+		if [ ! -f "$f" ] || [ ! -r "$f" ]; then continue; fi
+		n=${f##*/}
+		n=${n%.conf}
+		case $n in '' | *[!A-Za-z0-9._-]*) continue ;; esac
+		awk -v n="$n" '
+			{ sub(/#.*/, "") }
+			/^\[/ { sec = $1; next }
+			sec == "" && $1 == "key_type" && $2 == "=" { kt = $3 }
+			sec == "[[webroot_map]]" && $2 == "=" && $1 ~ /^[A-Za-z0-9*.-]+$/ && nd < 10 { d = d (d == "" ? "" : ",") $1; nd++ }
+			END { printf "certbot=%s|%s|%s\n", n, (kt ~ /^[a-z0-9]+$/ ? kt : "-"), (d == "" ? "-" : d) }' "$f"
+	done | head -n 25
+}
+
+# crypto_vpn: "vpn=<kind>|<version>|<count>|<algorithm>,..." for each VPN
+# on the server, "-" for what's unknown: WireGuard interfaces (their keys
+# are root's, so only how many), Tailscale's version, strongSwan's IKE and
+# ESP proposals, and OpenVPN's ciphers and TLS settings, from the configs
+# the collector can read. HEIMDALL_IP, HEIMDALL_TAILSCALE and
+# HEIMDALL_VPN_ETC are for tests.
+crypto_vpn() {
+	etc=${HEIMDALL_VPN_ETC:-/etc}
+	ip=${HEIMDALL_IP:-ip}
+	if have "$ip"; then
+		n=$("$ip" -o link show type wireguard 2>/dev/null | grep -c . || true)
+		if [ "${n:-0}" -gt 0 ]; then printf 'vpn=wireguard|-|%s|-\n' "$n"; fi
+	fi
+	ts=${HEIMDALL_TAILSCALE:-tailscale}
+	if have "$ts"; then
+		v=$("$ts" version 2>/dev/null | head -n 1 | tr -cd '0-9.')
+		printf 'vpn=tailscale|%s|1|-\n' "${v:--}"
+	fi
+	p=$(cat "$etc/ipsec.conf" "$etc/swanctl/swanctl.conf" "$etc"/swanctl/conf.d/*.conf 2>/dev/null | awk '
+		{ sub(/#.*/, ""); gsub(/[ \t]/, "") }
+		/^(ike|esp|ah|proposals|esp_proposals|ah_proposals)=/ {
+			sub(/^[^=]*=/, ""); n = split($0, a, ",")
+			for (i = 1; i <= n; i++) { v = a[i]; sub(/!$/, "", v); if (v != "" && v != "default" && !(v in seen) && c < 20) { seen[v] = 1; c++; s = s (s == "" ? "" : ",") v } }
+		}
+		/^conn/ && $0 != "conn%default" { conns++ }
+		END { if (s != "" || conns > 0) printf "%s|%s", (conns ? conns : "-"), (s == "" ? "-" : s) }')
+	if [ -n "$p" ]; then printf 'vpn=ipsec|-|%s\n' "$p"; fi
+	n=0
+	for f in "$etc"/openvpn/*.conf "$etc"/openvpn/server/*.conf "$etc"/openvpn/client/*.conf; do
+		if [ -f "$f" ] && [ -r "$f" ]; then n=$((n + 1)); fi
+	done
+	if [ "$n" -gt 0 ]; then
+		o=$(cat "$etc"/openvpn/*.conf "$etc"/openvpn/server/*.conf "$etc"/openvpn/client/*.conf 2>/dev/null | awk '
+			function add(v) { if (v != "" && !(v in seen) && c < 20) { seen[v] = 1; c++; s = s (s == "" ? "" : ",") v } }
+			{ sub(/[#;].*/, "") }
+			$1 == "cipher" || $1 == "auth" { add($2) }
+			$1 == "data-ciphers" || $1 == "ncp-ciphers" || $1 == "tls-groups" { k = split($2, a, ":"); for (i = 1; i <= k; i++) add(a[i]) }
+			$1 == "tls-version-min" { add("TLSv" $2) }
+			END { printf "%s", (s == "" ? "-" : s) }')
+		printf 'vpn=openvpn|-|%s|%s\n' "$n" "$o"
+	fi
+}
+
 # crypto_state: the X-Heimdall-Crypto value for the sites in a snapshot on
 # stdin (for their server names), at most about 6 KB:
 #
@@ -1142,12 +1279,17 @@ crypto_accept() {
 #      nginxtls=protocols:...;curves:...;ciphers:...
 #      tls=<name>|<proto>|<cipher>|<group>|<TYPE>:<bits>|<sigalg>|<notAfter> ...
 #      tlsaccept=tls1:<1|0|->,tls1_1:...,3des:...,rsakex:...
+#      svc=<port>|<kind>|<proto>|<cipher>|<group>|<TYPE>:<bits>|<sigalg>|<notAfter> ...
+#      vpn=<kind>|<version>|<count>|<alg>,... certbot=<name>|<key type>|<domain>,...
+#      aptkey=<file>|<TYPE>:<bits> ... appkey=<root>|passport|<TYPE>:<bits> ...
 #
 # The TLS handshakes need openssl and timeout, and something listening on
 # 443; at most 25 names, 5 seconds each, then four 3-second probes of the
-# first name that answered (crypto_accept).
+# first name that answered (crypto_accept). The rest (0.5.57 on) fill
+# what room is left.
 crypto_state() {
 	out=v1
+	snap=$(cat)
 	parts=$({
 		crypto_hostkeys
 		crypto_ssh
@@ -1162,25 +1304,40 @@ crypto_state() {
 		out="$out $e"
 	done
 	set +f
+	first=
 	if have "${HEIMDALL_OPENSSL:-openssl}" && have timeout && crypto_listening "${HEIMDALL_TLS_PORT:-443}"; then
-		names=$(sed -n 's/.*"server_names": \[\([^]]*\)\].*/\1/p' | tr ',' '\n' | tr -d ' "' |
+		names=$(printf '%s\n' "$snap" | sed -n 's/.*"server_names": \[\([^]]*\)\].*/\1/p' | tr ',' '\n' | tr -d ' "' |
 			grep -E '^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$' |
 			grep -vE '^[0-9.]+$' | awk '!seen[tolower($0)]++' | head -n 25)
-		first=
 		for n in $names; do
 			r=$(crypto_tls "$n" | tr -cd 'A-Za-z0-9._@+=:,|-') || continue
 			[ -n "$r" ] || continue
 			first=${first:-$n}
 			e="tls=$n|$r"
-			[ $((${#out} + ${#e} + 1)) -le 5940 ] || break
+			[ $((${#out} + ${#e} + 1)) -le 5100 ] || break
 			out="$out $e"
 		done
 		if [ -n "$first" ]; then
 			out="$out $(crypto_accept "$first" | tr -cd 'A-Za-z0-9_=:,-')"
 		fi
-	else
-		cat >/dev/null
 	fi
+	# Then, as room allows: other TLS services, VPNs, certbot's
+	# certificates, apt's signing keys and apps' public keys.
+	extra=$({
+		if have "${HEIMDALL_OPENSSL:-openssl}" && have timeout; then
+			crypto_services "${first:-localhost}"
+		fi
+		crypto_vpn
+		crypto_certbot
+		crypto_aptkeys
+		printf '%s\n' "$snap" | crypto_appkeys
+	} | tr -cd 'A-Za-z0-9._@+=:,;|/!^ \n-')
+	set -f # the parts are words, not globs
+	for e in $extra; do
+		[ $((${#out} + ${#e} + 1)) -le 5990 ] || continue
+		out="$out $e"
+	done
+	set +f
 	printf '%s' "$out"
 }
 
@@ -2443,7 +2600,7 @@ push() {
 	node_header="header = \"X-Heimdall-Node: $(node_state <"$tmp/snapshot.json" | tr -cd 'A-Za-z0-9._~/@+=|*^<>: -' | cut -c1-4096)\""
 	# SSH host keys, sshd's algorithms, login key types and what nginx
 	# serves on 443 (crypto_state). Algorithm names, sizes and dates only.
-	crypto_header="header = \"X-Heimdall-Crypto: $(crypto_state <"$tmp/snapshot.json" | tr -cd 'A-Za-z0-9._@+=:,;|!^ -' | cut -c1-6000)\""
+	crypto_header="header = \"X-Heimdall-Crypto: $(crypto_state <"$tmp/snapshot.json" | tr -cd 'A-Za-z0-9._@+=:,;|/!^ -' | cut -c1-6000)\""
 	# What nginx's TLS connections negotiated over the last day
 	# (tls_traffic): counts only.
 	traffic_header=

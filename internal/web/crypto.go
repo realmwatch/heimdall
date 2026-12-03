@@ -3,6 +3,7 @@
 package web
 
 import (
+	"cmp"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -46,6 +47,8 @@ var cryptoGroups = []struct {
 	{"TLS certificates", []string{cryptoinv.AreaTLSKey, cryptoinv.AreaTLSSig}},
 	{"TLS as negotiated", []string{cryptoinv.AreaTLSProtocol, cryptoinv.AreaTLSGroup, cryptoinv.AreaTLSCipher}},
 	{"nginx's TLS settings", []string{cryptoinv.AreaNginxProto, cryptoinv.AreaNginxCurve, cryptoinv.AreaNginxCiphers}},
+	{"VPNs", []string{cryptoinv.AreaVPN}},
+	{"Signing keys (apt, apps)", []string{cryptoinv.AreaAptKey, cryptoinv.AreaAppKey}},
 }
 
 // cryptoNews is a live threat-news incident that names an algorithm or
@@ -96,6 +99,7 @@ type cryptoIssueCard struct {
 	FixHosts           int // hosts with a FixURL
 	action             string
 	byOrg              map[string][]string
+	orgParams          map[string]url.Values // the action's params in each org (its policy)
 	names              []string
 	fix                []string
 }
@@ -106,6 +110,19 @@ type cryptoPQ struct {
 	State string // ok, warn, unknown, info
 	Text  string
 	URL   string
+}
+
+// cryptoReadiness is how many hosts are in one post-quantum state.
+type cryptoReadiness struct {
+	State, Label string
+	N            int
+	URL          string // those hosts
+}
+
+// cryptoPolicyRow is an org's post-quantum policy on /crypto.
+type cryptoPolicyRow struct {
+	Slug, Name, Policy string
+	CanEdit            bool // the viewer administers the org
 }
 
 type cryptoBody struct {
@@ -119,6 +136,14 @@ type cryptoBody struct {
 	Status   string // filter
 	Alg      string // search: an exact algorithm
 	NoPQ     string // search: "ssh" or "tls", hosts without post-quantum key exchange
+	PQState  string // search: hosts in this post-quantum readiness state (cryptoinv.PQ*)
+
+	// Readiness counts hosts by post-quantum readiness, worst first;
+	// Policies are the orgs' post-quantum policies (an admin may change
+	// them); CBOMURL downloads the inventory as a CycloneDX CBOM.
+	Readiness []cryptoReadiness
+	Policies  []cryptoPolicyRow
+	CBOMURL   string
 
 	Issues []cryptoIssueCard
 	PQ     []cryptoPQ
@@ -180,6 +205,13 @@ func (s *server) cryptoPage(w http.ResponseWriter, r *http.Request, v *auth.View
 	if p := q.Get("nopq"); p == "ssh" || p == "tls" {
 		body.NoPQ, body.Alg, body.Family = p, "", ""
 	}
+	if p := q.Get("pq"); slices.Contains(cryptoinv.PQStates, p) {
+		body.PQState, body.NoPQ, body.Alg, body.Family = p, "", "", ""
+	}
+	body.CBOMURL = "/crypto/cbom.json"
+	if org != "" {
+		body.CBOMURL += "?org=" + url.QueryEscape(org)
+	}
 	if st := q.Get("status"); slices.Contains(cryptoinv.Statuses, cryptoinv.Status(st)) {
 		body.Status = st
 	}
@@ -215,15 +247,37 @@ func (s *server) cryptoPage(w http.ResponseWriter, r *http.Request, v *auth.View
 
 	body.CollectorGap = newCollectorGap(s.cfg.ChangeLink, rep.Hosts, orgIDs, cryptoFeature, v.Scope.CanOperate)
 
+	policies, err := s.st.CryptoPolicies(r.Context())
+	if err != nil {
+		s.fail(w, r, v, err)
+		return
+	}
+	for _, o := range orgs {
+		if org != "" && o.Slug != org {
+			continue
+		}
+		body.Policies = append(body.Policies, cryptoPolicyRow{Slug: o.Slug, Name: o.Name,
+			Policy: cmp.Or(policies[o.ID], store.CryptoPolicyPractical), CanEdit: v.Scope.CanAdmin(o.ID)})
+	}
+
 	rows := map[string]*cryptoAlgRow{}
 	cards := map[string]*cryptoIssueCard{}
-	var sshPQ, sshNo, sshUnknown, tlsHosts, tlsNo int
+	ready := map[string]int{}
+	var sshPQ, sshNo, sshUnknown, tlsHosts, tlsNo, vpnHosts, vpnNo, signing int
 	for _, h := range rep.Hosts {
 		inv := h.Crypto
 		if inv == nil {
 			continue
 		}
 		body.Reported++
+		ready[inv.PQReadiness]++
+		if len(inv.VPNs) > 0 {
+			vpnHosts++
+			if slices.ContainsFunc(inv.VPNs, func(x cryptoinv.VPN) bool { return x.PQ != "yes" }) {
+				vpnNo++
+			}
+		}
+		signing += len(inv.Signing)
 		body.Traffic.Add(inv.Traffic)
 		hostLink := hostURL(h.Org, h.Name) + "#crypto"
 		switch inv.SSHState() {
@@ -264,10 +318,13 @@ func (s *server) cryptoPage(w http.ResponseWriter, r *http.Request, v *auth.View
 				c.FixHosts++
 				if c.action == "" {
 					c.action = is.Action
-					c.byOrg = map[string][]string{}
+					c.byOrg, c.orgParams = map[string][]string{}, map[string]url.Values{}
 				}
-				if is.Action == c.action {
+				if is.Action == c.action && !slices.Contains(c.byOrg[h.Org], h.Name) {
 					c.byOrg[h.Org] = append(c.byOrg[h.Org], h.Name)
+					if _, ok := c.orgParams[h.Org]; !ok {
+						c.orgParams[h.Org] = issueParams(is)
+					}
 				}
 			}
 			c.Hosts = append(c.Hosts, ih)
@@ -333,6 +390,21 @@ func (s *server) cryptoPage(w http.ResponseWriter, r *http.Request, v *auth.View
 			}
 		}
 		switch {
+		case body.PQState != "" && inv.PQReadiness == body.PQState:
+			hit = &cryptoHit{Org: h.Org, Name: h.Name, URL: hostLink}
+			if inv.OSRelease != "" {
+				use := inv.OSRelease
+				if len(inv.UpgradePath) > 0 {
+					use += " → " + strings.Join(inv.UpgradePath, " → ")
+				}
+				hit.Uses = append(hit.Uses, use)
+			}
+			for _, is := range inv.Issues {
+				switch is.Kind {
+				case cryptoinv.KindPQOSTooOld, cryptoinv.KindTLSNoPQ, cryptoinv.KindSSHNoPQ, cryptoinv.KindCNSA2Gap:
+					hit.Uses = append(hit.Uses, is.Detail)
+				}
+			}
 		case body.NoPQ == "ssh" && inv.SSHState() == "no-pq":
 			hit = &cryptoHit{Org: h.Org, Name: h.Name, URL: hostLink}
 			for _, it := range inv.Items {
@@ -382,7 +454,7 @@ func (s *server) cryptoPage(w http.ResponseWriter, r *http.Request, v *auth.View
 		c.Note = cloudflareNote(c.Key, c.names, proxied)
 		if f, ok := cryptoFixes[c.action]; ok {
 			c.FixLabel, c.FixTitle = f.Label, f.Title
-			c.FixLinks = s.cfg.ChangeLink.cryptoFixBulkLinks(c.action, c.byOrg)
+			c.FixLinks = s.cfg.ChangeLink.cryptoFixBulkLinks(c.action, c.byOrg, c.orgParams)
 		}
 		body.Issues = append(body.Issues, *c)
 	}
@@ -436,8 +508,25 @@ func (s *server) cryptoPage(w http.ResponseWriter, r *http.Request, v *auth.View
 				tls.Text += ". " + c.Note
 			}
 		}
-		body.PQ = []cryptoPQ{ssh, tls, {Label: "Certificates and host keys", State: "info",
-			Text: "RSA, ECDSA and Ed25519, like everyone's: quantum-vulnerable, but browsers and OpenSSH have no post-quantum signatures yet. Nothing to do now."}}
+		body.PQ = []cryptoPQ{ssh, tls}
+		if vpnHosts > 0 {
+			vpn := cryptoPQ{Label: "VPN key exchange", State: "ok", URL: "#issue-" + cryptoinv.IssueVPNNoPQ,
+				Text: fmt.Sprintf("%d of %d hosts with a VPN have post-quantum key exchange", vpnHosts-vpnNo, vpnHosts)}
+			if vpnNo > 0 {
+				vpn.State, vpn.Text = "warn", vpn.Text+fmt.Sprintf("; %d don't, or can't be told (WireGuard's preshared keys are root's)", vpnNo)
+			}
+			body.PQ = append(body.PQ, vpn)
+		}
+		sig := "RSA, ECDSA and Ed25519, like everyone's: quantum-vulnerable, but browsers, OpenSSH, apt and app frameworks have no post-quantum signatures yet. Nothing to do now."
+		if signing > 0 {
+			sig = "Certificates, host keys and " + plural(signing, "apt or app signing key", "apt or app signing keys") + ": " + sig
+		}
+		body.PQ = append(body.PQ, cryptoPQ{Label: "Certificates and signing keys", State: "info", Text: sig})
+		for _, st := range cryptoinv.PQStates {
+			if ready[st] > 0 {
+				body.Readiness = append(body.Readiness, cryptoReadiness{State: st, Label: cryptoinv.PQLabels[st], N: ready[st], URL: cryptoQuery(org, "pq", st)})
+			}
+		}
 	}
 	if body.Edge, err = s.cryptoEdge(r.Context(), v, orgIDs[org]); err != nil {
 		s.fail(w, r, v, err)

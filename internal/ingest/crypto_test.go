@@ -78,3 +78,32 @@ func TestParseCryptoVersions(t *testing.T) {
 		t.Errorf("defaults, bad versions: %+v", c)
 	}
 }
+
+// Collector 0.5.57's parts: other TLS services, VPNs, certbot, apt and
+// app keys; bad ones dropped.
+func TestParseCryptoPQInventory(t *testing.T) {
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	c, ok := parseCrypto("v1 svc=25|smtp|TLSv1.3|TLS_AES_256_GCM_SHA384|X25519|RSA:2048|sha256WithRSAEncryption|- svc=99|telnet|TLSv1.3|x|-|-|-|-"+
+		" svc=993|imaps|-|-|-|-|-|- vpn=wireguard|-|2|- vpn=ipsec|-|1|aes256-sha256-modp2048,bad;x vpn=pptp|-|1|-"+
+		" certbot=example.com|-|example.com,www.example.com,BAD_ certbot=ec.example.org|ecdsa|- certbot=../x|rsa|-"+
+		" aptkey=vendor.gpg|RSA:4096 aptkey=bad/name|RSA:4096 appkey=/srv/app|passport|RSA:4096 appkey=/srv/../etc|passport|RSA:4096 appkey=/srv/x|jwt|RSA:2048", now)
+	if !ok {
+		t.Fatal("not ok")
+	}
+	if len(c.Services) != 1 || c.Services[0].Port != 25 || c.Services[0].Kind != "smtp" || c.Services[0].Group != "X25519" || c.Services[0].Key.Bits != 2048 {
+		t.Errorf("services: %+v", c.Services)
+	}
+	want := []store.CryptoVPN{{Kind: "wireguard", Count: 2}, {Kind: "ipsec", Count: 1, Algs: []string{"aes256-sha256-modp2048"}}}
+	if !reflect.DeepEqual(c.VPNs, want) {
+		t.Errorf("vpns: %+v", c.VPNs)
+	}
+	if !reflect.DeepEqual(c.Certbot, []store.CryptoCertbot{{Name: "example.com", Domains: []string{"example.com", "www.example.com"}}, {Name: "ec.example.org", KeyType: "ecdsa"}}) {
+		t.Errorf("certbot: %+v", c.Certbot)
+	}
+	if !reflect.DeepEqual(c.AptKeys, []store.CryptoFileKey{{File: "vendor.gpg", Key: store.CryptoKey{Type: "RSA", Bits: 4096}}}) {
+		t.Errorf("apt keys: %+v", c.AptKeys)
+	}
+	if !reflect.DeepEqual(c.AppKeys, []store.CryptoAppKey{{Root: "/srv/app", Kind: "passport", Key: store.CryptoKey{Type: "RSA", Bits: 4096}}}) {
+		t.Errorf("app keys: %+v", c.AppKeys)
+	}
+}

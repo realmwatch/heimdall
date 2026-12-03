@@ -243,6 +243,43 @@ var catalog = map[string]entry{
 	"ml-dsa-44":               {family: FamilyLatticeCyc, pq: true},
 	"ml-dsa-65":               {family: FamilyLatticeCyc, pq: true},
 	"ml-dsa-87":               {family: FamilyLatticeCyc, pq: true},
+
+	// VPNs. WireGuard is one fixed suite; strongSwan's and OpenVPN's
+	// names are mapped onto these by vpnOf.
+	"wireguard": {family: FamilyECDH, kind: "WireGuard: Noise IK with Curve25519, ChaCha20-Poly1305 and BLAKE2s",
+		note: "classical key exchange; a preshared key on every peer adds a symmetric layer that resists a quantum computer"},
+	"aes-128-gcm":       {family: FamilySymmetric, pq: true},
+	"aes-192-gcm":       {family: FamilySymmetric, pq: true},
+	"aes-256-gcm":       {family: FamilySymmetric, pq: true},
+	"aes-128-cbc":       {family: FamilySymmetric, pq: true, status: StatusLegacy, note: "CBC: prefer AES-GCM or ChaCha20-Poly1305"},
+	"aes-192-cbc":       {family: FamilySymmetric, pq: true, status: StatusLegacy, note: "CBC: prefer AES-GCM or ChaCha20-Poly1305"},
+	"aes-256-cbc":       {family: FamilySymmetric, pq: true, status: StatusLegacy, note: "CBC: prefer AES-GCM or ChaCha20-Poly1305"},
+	"chacha20-poly1305": {family: FamilySymmetric, pq: true},
+	"bf-cbc":            {family: FamilySymmetric, status: StatusWeak, note: "Blowfish: 64-bit blocks (Sweet32)"},
+	"des-ede3-cbc":      {family: FamilySymmetric, status: StatusWeak, note: "3DES: 64-bit blocks (Sweet32)"},
+	"des-cbc":           {family: FamilySymmetric, status: StatusWeak, note: "DES: 56-bit key"},
+	"hmac-sha2-384":     {family: FamilyMAC, pq: true},
+	"sha1":              {family: FamilyHash, status: StatusLegacy, note: "SHA-1 based"},
+	"sha256":            {family: FamilyHash, pq: true},
+	"sha384":            {family: FamilyHash, pq: true},
+	"sha512":            {family: FamilyHash, pq: true},
+	"md5":               {family: FamilyHash, status: StatusWeak, note: "MD5 is broken"},
+}
+
+// cnsa2Names are the algorithms NSA's CNSA 2.0 suite allows (lowercase):
+// ML-KEM-1024 key exchange, ML-DSA-87 signatures, AES-256 and SHA-384 or
+// SHA-512. Hybrids with ML-KEM-1024 count.
+var cnsa2Names = map[string]bool{
+	"mlkem1024": true, "secp384r1mlkem1024": true, "mlkem1024nistp384-sha384": true, "ml-dsa-87": true,
+	"aes256-ctr": true, "aes256-gcm@openssh.com": true, "tls_aes_256_gcm_sha384": true, "aes-256-gcm": true,
+	"hmac-sha2-512": true, "hmac-sha2-512-etm@openssh.com": true, "hmac-sha2-384": true, "sha384": true, "sha512": true,
+	"tlsv1.3": true,
+}
+
+// CNSA2 reports whether NSA's CNSA 2.0 suite allows the algorithm.
+func (a Algorithm) CNSA2() bool {
+	low := strings.ToLower(a.Name)
+	return cnsa2Names[low] || strings.HasPrefix(low, "lms") || strings.HasPrefix(low, "xmss")
 }
 
 var (

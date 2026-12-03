@@ -32,13 +32,13 @@ func TestMissingFeatures(t *testing.T) {
 		}
 		return out
 	}
-	if got := keys("0.5.51"); len(got) != 4 || got[0] != FeatureTLSTraffic || got[1] != FeatureTLSProbes || got[2] != FeatureCrypto || got[3] != FeatureLoginKeys {
+	if got := keys("0.5.51"); len(got) != 5 || got[0] != FeaturePQInventory || got[1] != FeatureTLSTraffic || got[2] != FeatureTLSProbes || got[3] != FeatureCrypto || got[4] != FeatureLoginKeys {
 		t.Errorf("0.5.51 lacks %v", got)
 	}
-	if got := keys("v0.5.52"); len(got) != 2 || got[1] != FeatureTLSProbes {
+	if got := keys("v0.5.52"); len(got) != 3 || got[0] != FeaturePQInventory || got[1] != FeatureTLSTraffic || got[2] != FeatureTLSProbes {
 		t.Errorf("v0.5.52 lacks %v", got)
 	}
-	if got := keys("0.5.53"); len(got) != 1 || got[0] != FeatureTLSTraffic {
+	if got := keys("0.5.53"); len(got) != 2 || got[0] != FeaturePQInventory || got[1] != FeatureTLSTraffic {
 		t.Errorf("0.5.53 lacks %v", got)
 	}
 	if got := keys("0.5.57"); got != nil {
