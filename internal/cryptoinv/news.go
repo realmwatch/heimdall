@@ -52,17 +52,35 @@ var termCache sync.Map // term → *regexp.Regexp
 var advisoryRe = regexp.MustCompile(`(?i)\b(DSA|DLA)-[0-9]+(-[0-9]+)?\b|Debian Security Advisor(y|ies)`)
 
 // Mentions reports whether text names a (or its family) as a word.
-func (a Algorithm) Mentions(text string) bool {
-	text = advisoryRe.ReplaceAllString(text, " ")
+func (a Algorithm) Mentions(text string) bool { return a.MentionedIn(NewsText(text)) }
+
+// PreparedText is an incident's text made ready for MentionedIn: Debian's
+// advisory names taken out, plus a lower-case copy that rules terms out
+// without a regular expression. Make it once per incident, not once per
+// algorithm: /crypto checks every algorithm against every live incident.
+type PreparedText struct{ clean, lower string }
+
+// NewsText prepares text for MentionedIn.
+func NewsText(text string) PreparedText {
+	clean := advisoryRe.ReplaceAllString(text, " ")
+	return PreparedText{clean: clean, lower: strings.ToLower(clean)}
+}
+
+// MentionedIn is Mentions on a prepared text. A term the text doesn't
+// contain at all is skipped; only one it contains is checked as a word.
+func (a Algorithm) MentionedIn(n PreparedText) bool {
 	for _, t := range a.Terms() {
 		if len(t) < 3 || strings.EqualFold(t, "DSA") || strings.EqualFold(t, "RSA") {
 			continue // a bare family name, as a key type with no size
+		}
+		if !strings.Contains(n.lower, strings.ToLower(t)) {
+			continue
 		}
 		re, ok := termCache.Load(t)
 		if !ok {
 			re, _ = termCache.LoadOrStore(t, regexp.MustCompile(`(?i)(^|[^A-Za-z0-9])`+regexp.QuoteMeta(t)+`([^A-Za-z0-9]|$)`))
 		}
-		if re.(*regexp.Regexp).MatchString(text) {
+		if re.(*regexp.Regexp).MatchString(n.clean) {
 			return true
 		}
 	}

@@ -183,6 +183,7 @@ func cryptoQuery(org string, kv ...string) string {
 }
 
 func (s *server) cryptoPage(w http.ResponseWriter, r *http.Request, v *auth.Viewer) {
+	timing := newPhases()
 	org, orgs, err := s.orgFilter(r, v)
 	if err != nil {
 		s.fail(w, r, v, err)
@@ -193,6 +194,7 @@ func (s *server) cryptoPage(w http.ResponseWriter, r *http.Request, v *auth.View
 		s.fail(w, r, v, err)
 		return
 	}
+	timing.done("report")
 	q := r.URL.Query()
 	body := cryptoBody{Org: org, Orgs: orgs, ShowOrgs: len(orgs) > 1, Families: cryptoinv.Families, Statuses: cryptoinv.Statuses,
 		Alg: strings.TrimSpace(q.Get("alg")), Hosts: len(rep.Hosts)}
@@ -235,6 +237,7 @@ func (s *server) cryptoPage(w http.ResponseWriter, r *http.Request, v *auth.View
 		s.fail(w, r, v, err)
 		return
 	}
+	timing.done("news-dns")
 
 	orgIDs := map[string]int64{}
 	for _, o := range orgs {
@@ -427,6 +430,8 @@ func (s *server) cryptoPage(w http.ResponseWriter, r *http.Request, v *auth.View
 		}
 	}
 
+	timing.done("hosts")
+
 	// Issues, worst first, then by how many hosts.
 	for _, c := range cards {
 		c.Tally = nil
@@ -528,10 +533,12 @@ func (s *server) cryptoPage(w http.ResponseWriter, r *http.Request, v *auth.View
 			}
 		}
 	}
+	timing.done("issues")
 	if body.Edge, err = s.cryptoEdge(r.Context(), v, orgIDs[org]); err != nil {
 		s.fail(w, r, v, err)
 		return
 	}
+	timing.done("edge")
 	if p, ok := cryptoTrafficPQ(body.Traffic); ok {
 		body.PQ = append(body.PQ, p)
 	}
@@ -544,13 +551,16 @@ func (s *server) cryptoPage(w http.ResponseWriter, r *http.Request, v *auth.View
 	for i, g := range cryptoGroups {
 		body.Groups[i].Title = g.title
 	}
+	texts := make([]cryptoinv.PreparedText, len(live)) // once per incident, not per algorithm
+	for i, e := range live {
+		texts[i] = cryptoinv.NewsText(e.Title + " " + e.Summary + " " + e.Product + " " + strings.Join(e.Tags, " "))
+	}
 	for key, row := range rows {
 		if body.Family != "" && string(row.Family) != body.Family || body.Status != "" && string(row.Status) != body.Status {
 			continue
 		}
-		for _, e := range live {
-			text := e.Title + " " + e.Summary + " " + e.Product + " " + strings.Join(e.Tags, " ")
-			if row.Mentions(text) {
+		for i, e := range live {
+			if row.MentionedIn(texts[i]) {
 				row.News = &cryptoNews{Title: e.Title, URL: "/news?q=" + url.QueryEscape(e.Title)}
 				break
 			}
@@ -590,6 +600,8 @@ func (s *server) cryptoPage(w http.ResponseWriter, r *http.Request, v *auth.View
 		}
 		return strings.Compare(a.Name, b.Name)
 	})
+	timing.done("inventory")
+	timing.set(w)
 	s.render(w, r, http.StatusOK, "crypto", v, "Crypto", "crypto", body)
 }
 
