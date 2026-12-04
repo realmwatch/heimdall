@@ -159,6 +159,8 @@ func TestMentions(t *testing.T) {
 		want      bool
 	}{
 		{"mlkem768x25519-sha256", "New attack on ML-KEM implementations", true},
+		{"mlkem768x25519-sha256", "new attack on ml-kem implementations", true}, // the prefilter ignores case too
+		{"mlkem768x25519-sha256", "XML-KEMS are not a thing", false},
 		{"X25519MLKEM768", "Kyber implementations leak timing", true},
 		{"sntrup761x25519-sha512", "Kyber implementations leak timing", false},
 		{"sntrup761x25519-sha512", "NTRU Prime parameters revisited", true},

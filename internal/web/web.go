@@ -330,7 +330,7 @@ func New(cfg Config, st *store.Store, a Authenticator, search SearchFunc, log *s
 	mux.HandleFunc("/", s.requireAuth(func(w http.ResponseWriter, r *http.Request, v *auth.Viewer) {
 		s.notFound(w, r, v)
 	}))
-	return s.headers(s.fromProxy(mux)), nil
+	return s.logSlow(s.headers(s.fromProxy(mux))), nil
 }
 
 func (s *server) headers(next http.Handler) http.Handler {
