@@ -10,3 +10,6 @@
 
 # Locally built binary
 /heimdall
+
+# Amp orb portal registrations
+.amp/portals/*

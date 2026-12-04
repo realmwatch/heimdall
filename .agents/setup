@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Prepares an Amp orb: installs the Go toolchain pinned in go.mod and warms
+# the module and build caches. Idempotent and fast on a warm snapshot.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+step() { echo "==> $*"; SECONDS=0; }
+done_step() { echo "    (${SECONDS}s)"; }
+
+# Go toolchain, at the version go.mod's go directive pins.
+go_version="go$(awk '$1 == "go" { print $2; exit }' go.mod)"
+step "Go $go_version"
+if [ "$(/usr/local/go/bin/go env GOVERSION 2>/dev/null || true)" != "$go_version" ]; then
+  case "$(uname -m)" in
+    x86_64) arch=amd64 ;;
+    aarch64 | arm64) arch=arm64 ;;
+    *) echo "unsupported architecture: $(uname -m)" >&2; exit 1 ;;
+  esac
+  tmp="$(mktemp -d)"
+  curl -fsSL --compressed -o "$tmp/go.tgz" "https://go.dev/dl/${go_version}.linux-${arch}.tar.gz"
+  sudo rm -rf /usr/local/go
+  sudo tar -C /usr/local -xzf "$tmp/go.tgz"
+  rm -rf "$tmp"
+fi
+# /usr/local/bin is on PATH for every shell and supervised service.
+sudo ln -sf /usr/local/go/bin/go /usr/local/bin/go
+sudo ln -sf /usr/local/go/bin/gofmt /usr/local/bin/gofmt
+# Debian leaves sbin off a normal user's PATH, unlike CI's Ubuntu runners;
+# cmd/heimdall's privilege-drop tests look up runuser on PATH.
+sudo ln -sf /usr/sbin/runuser /usr/local/bin/runuser
+go version
+done_step
+
+# Module cache: builds use vendor/, but `go mod verify`/`go mod vendor`
+# (CI's dependency check) and the dev tools need modules downloaded.
+step "go mod download"
+go mod download
+done_step
+
+# Dev tools the Makefile runs with `go run pkg@version` (lint, vuln).
+step "Dev tools (staticcheck, govulncheck)"
+for tool in $(sed -n 's/^\(STATICCHECK\|GOVULNCHECK\) := //p' Makefile); do
+  go run "$tool" -version >/dev/null # go run caches the linked binary
+done
+done_step
+
+# Build cache: compile the hub and every test binary without running tests.
+step "Warm build cache"
+CGO_ENABLED=0 go build -trimpath -mod=vendor -o /dev/null ./cmd/heimdall
+go test -mod=vendor -count=1 -run '^$' ./... >/dev/null
+done_step
