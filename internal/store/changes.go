@@ -229,6 +229,14 @@ func (s *Store) RecordChange(ctx context.Context, r ChangeReport, now time.Time)
 		if !applied {
 			return nil
 		}
+		// A final state is a change event on the activity feed (activity.go).
+		var action string
+		if err := tx.QueryRowContext(ctx, `SELECT coalesce(action, '') FROM changes WHERE id = ?`, id).Scan(&action); err != nil {
+			return err
+		}
+		if err := recordChangeActivity(ctx, tx, id, r, action); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM change_hosts WHERE change_id = ?`, id); err != nil {
 			return err
 		}

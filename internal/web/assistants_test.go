@@ -323,7 +323,7 @@ func TestAdminSeesAndRevokesTokens(t *testing.T) {
 	e := mcpEnv(t, true)
 	bobToken, bobID, _ := e.st.CreateMCPToken(t.Context(), "test", 2, "bob phone")
 	body := e.get("/admin/users", signedIn(e)).Body.String()
-	if !strings.Contains(body, "AI tokens") || !strings.Contains(body, "bob phone") || tokenRe.MatchString(body) {
+	if !strings.Contains(body, "<th>Tokens</th>") || !strings.Contains(body, "bob phone") || tokenRe.MatchString(body) {
 		t.Fatal("admin page doesn't list tokens (or leaks one)")
 	}
 	w := e.formPost("/admin/users/mcp-revoke", url.Values{"user": {"2"}, "id": {strconv.FormatInt(bobID, 10)}})
@@ -335,6 +335,13 @@ func TestAdminSeesAndRevokesTokens(t *testing.T) {
 	}
 	if !auditHas(t, e, "mcp_token.revoke") {
 		t.Error("admin revoke not audited")
+	}
+	// With MCP off, an activity-feed token is still listed, so an admin
+	// can revoke it.
+	off := mcpEnv(t, false)
+	off.st.CreateToken(t.Context(), "test", 2, "bob reader", store.PurposeActivity)
+	if body := off.get("/admin/users", signedIn(off)).Body.String(); !strings.Contains(body, "bob reader (activity feed)") {
+		t.Error("MCP off: the admin page doesn't list a feed token")
 	}
 	// The wrong user for a token ID is not found.
 	_, otherID, _ := e.st.CreateMCPToken(t.Context(), "test", 2, "bob laptop")

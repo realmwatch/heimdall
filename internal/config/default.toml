@@ -123,6 +123,10 @@ every          = "0"
 # is fine. Check with `sudo heimdall notify test`.
 # destinations = ["slack:ops", "discord:alerts"]
 alert_anomalies = true               # false = only silence alerts and the digest
+# What happened on hosts, batched (one message per burst, host names and
+# counts only; docs/activity.md). Off unless kinds are listed: any of
+# updates, reboot, collector, change, offline, back.
+alert_activity = []                  # e.g. ["updates", "reboot", "change"]
 # email_to     = ["ops@example.com"]
 # email_from   = "heimdall@example.com"
 # smtp_host    = "smtp.example.com"

@@ -69,8 +69,9 @@ func (l *tokenLimiter) allow(userID int64, now time.Time) bool {
 type tokenRow struct {
 	ID       int64
 	Name     string
-	Purpose  string // store.PurposeMCP or store.PurposeThreats
+	Purpose  string // store.PurposeMCP, PurposeThreats or PurposeActivity
 	Threats  bool   // a threat-list token
+	Activity bool   // an activity-feed token (activity.go)
 	Created  *time.Time
 	LastUsed *time.Time // nil = never
 }
@@ -126,7 +127,7 @@ func (s *server) renderAssistants(w http.ResponseWriter, r *http.Request, v *aut
 		s.fail(w, r, v, err)
 		return
 	}
-	body.Tokens = activeTokens(tokens)
+	body.Tokens = tokensFor(tokens, store.PurposeMCP, store.PurposeThreats) // feed tokens are on /activity
 	body.Full = len(body.Tokens) >= maxMCPTokens
 	body.BaseURL, body.Endpoint = s.cfg.MCP.BaseURL, s.mcpEndpoint()
 	body.ThreatsURL = strings.TrimRight(s.cfg.MCP.BaseURL, "/") + "/api/v1/threats"
@@ -153,7 +154,8 @@ func activeTokens(ts []store.MCPToken) []tokenRow {
 		if !t.RevokedAt.IsZero() {
 			continue
 		}
-		row := tokenRow{ID: t.ID, Name: t.Name, Purpose: t.Purpose, Threats: t.Purpose == store.PurposeThreats, Created: &t.CreatedAt}
+		row := tokenRow{ID: t.ID, Name: t.Name, Purpose: t.Purpose, Threats: t.Purpose == store.PurposeThreats,
+			Activity: t.Purpose == store.PurposeActivity, Created: &t.CreatedAt}
 		if !t.LastUsedAt.IsZero() {
 			row.LastUsed = &t.LastUsedAt
 		}
@@ -206,7 +208,7 @@ func (s *server) assistantCreate(w http.ResponseWriter, r *http.Request, v *auth
 		s.fail(w, r, v, err)
 		return
 	}
-	if len(activeTokens(tokens)) >= maxMCPTokens {
+	if len(tokensFor(tokens, store.PurposeMCP, store.PurposeThreats)) >= maxMCPTokens {
 		fail(http.StatusConflict, fmt.Sprintf("You already have %d tokens, the most allowed. Revoke one you no longer use first.", maxMCPTokens))
 		return
 	}

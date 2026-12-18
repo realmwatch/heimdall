@@ -405,7 +405,15 @@ type Notify struct {
 	// AlertAnomalies sends high-signal anomalies (watches disabled,
 	// privileged access outside a window, high severity) right away.
 	AlertAnomalies bool `toml:"alert_anomalies"`
+	// AlertActivity sends what happened on hosts, batched, to the same
+	// destinations: these kinds of activity (ActivityKinds; empty = off).
+	// Host names and counts only (docs/activity.md).
+	AlertActivity []string `toml:"alert_activity"`
 }
+
+// ActivityKinds are the kinds alert_activity takes (internal/activity's
+// Kinds; a test keeps them the same).
+var ActivityKinds = []string{"updates", "reboot", "collector", "change", "offline", "back"}
 
 var notifyDestRe = regexp.MustCompile(`^(slack|discord|webhook):([a-z0-9][a-z0-9-]{0,31})$`)
 
@@ -660,6 +668,13 @@ func (c Config) Validate() error {
 			add("notify.destinations: %q must be slack:<name>, discord:<name> or webhook:<name> (name: a-z, 0-9, -)", d)
 		} else if slices.Contains(c.Notify.Destinations[:i], d) {
 			add("notify.destinations: %q is listed twice", d)
+		}
+	}
+	for i, k := range c.Notify.AlertActivity {
+		if !slices.Contains(ActivityKinds, k) {
+			add("notify.alert_activity: %q must be one of %s", k, strings.Join(ActivityKinds, ", "))
+		} else if slices.Contains(c.Notify.AlertActivity[:i], k) {
+			add("notify.alert_activity: %q is listed twice", k)
 		}
 	}
 	if n := c.Notify; n.Every.Duration > 0 {

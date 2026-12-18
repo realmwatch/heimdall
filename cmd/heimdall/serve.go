@@ -346,6 +346,11 @@ func runFindings(ctx context.Context, syncer *findings.Syncer, news *findings.Ne
 					log.Info("old snapshots removed", "count", n)
 				}
 			}
+			if n, err := syncer.Store.PruneActivity(ctx, time.Now().Add(-store.ActivityRetention)); err != nil {
+				log.Warn("activity retention failed", "err", err)
+			} else if n > 0 {
+				log.Info("old activity removed", "count", n)
+			}
 			if n, err := syncer.Store.DeleteExpiredSessions(ctx, time.Now()); err != nil {
 				log.Warn("session cleanup failed", "err", err)
 			} else if n > 0 {

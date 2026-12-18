@@ -291,6 +291,7 @@ func (s *Server) registerTools() {
 	s.registerThreatTools()      // threats.go
 	s.registerCryptoFleetTools() // cryptofleet.go
 	s.registerAptKeyTools()      // aptkeys.go
+	s.registerActivityTools()    // activity.go
 }
 
 // hostArg resolves a tool's host or machine argument to a host the caller

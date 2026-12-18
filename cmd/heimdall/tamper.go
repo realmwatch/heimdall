@@ -67,8 +67,16 @@ func startTamperChecks(ctx context.Context, cfg config.Config, s *store.Store, h
 			watch = nil
 		}
 	}
+	var acts *activityAlerts
+	if len(cfg.Notify.AlertActivity) > 0 {
+		acts = &activityAlerts{cfg: cfg, s: s, log: log, now: time.Now}
+		if err := acts.start(ctx); err != nil {
+			log.Warn("activity alerts off: couldn't read activity", "err", err)
+			acts = nil
+		}
+	}
 	go func() {
-		var silence, anomalies <-chan time.Time
+		var silence, anomalies, activities <-chan time.Time
 		if alertAfter > 0 {
 			t := time.NewTicker(silenceTick(alertAfter))
 			defer t.Stop()
@@ -78,6 +86,11 @@ func startTamperChecks(ctx context.Context, cfg config.Config, s *store.Store, h
 			t := time.NewTicker(anomalyTick)
 			defer t.Stop()
 			anomalies = t.C
+		}
+		if acts != nil {
+			t := time.NewTicker(activityTick)
+			defer t.Stop()
+			activities = t.C
 		}
 		fleetT := time.NewTicker(fleetTick)
 		defer fleetT.Stop()
@@ -92,6 +105,10 @@ func startTamperChecks(ctx context.Context, cfg config.Config, s *store.Store, h
 			case <-anomalies:
 				if err := watch.check(ctx); err != nil {
 					log.Warn("anomaly alert failed", "err", err)
+				}
+			case <-activities:
+				if err := acts.check(ctx); err != nil {
+					log.Warn("activity alert failed", "err", err)
 				}
 			case <-fleetT.C:
 				if err := checkFleetQuiet(ctx, cfg, tripwires, s); err != nil {
@@ -147,6 +164,9 @@ func checkSilence(ctx context.Context, cfg config.Config, tripwires *anomaly.Eng
 	}
 	for _, h := range found.Back {
 		log.Info("host reporting again", "org", h.OrgSlug, "host", h.Name)
+	}
+	if err := recordSilenceActivity(ctx, s, found, time.Now()); err != nil { // activity.go
+		log.Warn("activity: couldn't record the silence", "err", err)
 	}
 
 	dests, cerr := senders(cfg)

@@ -30,7 +30,10 @@ type adminBody struct {
 	Roles   []store.Role
 	Notice  string
 	Error   string
-	MCP     bool // MCP is on: show each user's tokens
+	MCP     bool // MCP is on
+	// ShowTokens: list each user's tokens (MCP is on, or someone has
+	// one, such as an activity-feed token).
+	ShowTokens bool
 }
 
 // adminNotices are the only messages a redirect can ask the page to show,
@@ -76,14 +79,13 @@ func (s *server) renderAdmin(w http.ResponseWriter, r *http.Request, v *auth.Vie
 			s.fail(w, r, v, err)
 			return
 		}
-		if body.MCP {
-			ts, err := s.st.ListMCPTokens(ctx, u.ID)
-			if err != nil {
-				s.fail(w, r, v, err)
-				return
-			}
-			au.Tokens = activeTokens(ts)
+		ts, err := s.st.ListMCPTokens(ctx, u.ID)
+		if err != nil {
+			s.fail(w, r, v, err)
+			return
 		}
+		au.Tokens = activeTokens(ts)
+		body.ShowTokens = body.ShowTokens || body.MCP || len(au.Tokens) > 0
 		body.Users = append(body.Users, au)
 	}
 	s.render(w, r, status, "admin_users", v, "Users", "users", body)
