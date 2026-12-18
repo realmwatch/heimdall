@@ -320,6 +320,22 @@ its pending updates are likely incomplete (report.AptStaleAfter). */}}
   {{if .FixLinks}}<p class="crypto-propose">{{range .FixLinks}}<a class="button change-btn crypto-fix-bulk" href="{{.URL}}" target="_blank" rel="noopener noreferrer" title="{{$.FixTitle}}">Propose fix for {{.Hosts}} host{{if ne .Hosts 1}}s{{end}}{{if gt (len $.FixLinks) 1}} in {{.Org}}{{end}}</a> {{end}}</p>{{else if .FixHosts}}<p class="small muted crypto-propose">{{.FixLabel}}: one host at a time, from <b>Which hosts</b>.</p>{{end}}
 </article>{{end}}
 
+{{/* apttrustcard: which keys apt trusts for which repository
+   (report.Host.AptTrust), with its problems and their proposals. */}}
+{{define "apttrustcard"}}{{$links := .Links}}{{with .T}}<section class="card apt-trust" id="apt-trust" aria-labelledby="apt-trust-h">
+  <div class="section-head"><h2 id="apt-trust-h">Apt repository keys</h2><span class="small"><a href="/apt-keys">Fleet view</a></span></div>
+  {{range $i, $is := .Issues}}<div class="crypto-issue v-{{if eq .Verdict "info"}}plan{{else if eq .Verdict "expired"}}configured{{else}}accepted{{end}}" id="apt-{{.Kind}}{{with .RotationID}}-{{.}}{{end}}">
+    <div class="crypto-issue-head"><span class="pill {{if eq .Verdict "info"}}muted{{else}}bad{{end}}">{{.Verdict}}</span><h3>{{.Title}}</h3></div>
+    <p class="small">{{.Detail}}</p>
+    {{with index $links $i}}{{if .URL}}<p><a class="button" href="{{.URL}}" target="_blank" rel="noopener noreferrer" title="{{.Title}}">{{.Label}}</a></p>{{end}}{{end}}
+  </div>{{else}}<p class="small"><span class="pill ok">ok</span> Every repository's key is trusted, and no compromised key is.</p>{{end}}
+  {{with .Sources}}<details class="small"><summary>{{len .}} source{{if ne (len .) 1}}s{{end}}</summary><div class="scroll"><table class="small"><thead><tr><th>Repository</th><th>Suite</th><th>Signed by</th><th>Keys</th></tr></thead><tbody>{{range .}}<tr>
+    <td><code>{{.URI}}</code> <span class="muted">{{.File}}</span></td><td>{{.Suite}}</td><td>{{with .SignedBy}}<code>{{.}}</code>{{else}}<span class="muted">any global key</span>{{end}}</td>
+    <td>{{if .Unknown}}<span class="muted">can't read the keyring</span>{{else}}{{len .Keys}}{{end}}</td>
+  </tr>{{end}}</tbody></table></div></details>{{end}}
+  {{with .Keyrings}}<details class="small"><summary>{{len .}} keyring{{if ne (len .) 1}}s{{end}}</summary><ul>{{range .}}<li><code>{{.Path}}</code>: {{if .Unreadable}}<span class="muted">unreadable</span>{{else}}{{range $i, $k := .Keys}}{{if $i}}, {{end}}<code>{{$k.FPR}}</code>{{if not $k.Expires.IsZero}} <span class="muted">(expires {{ts $k.Expires}})</span>{{end}}{{end}}{{end}}</li>{{end}}</ul></details>{{end}}
+</section>{{end}}{{end}}
+
 {{/* cryptocard: a host's cryptographic inventory (report.Host.Crypto). */}}
 {{define "cryptocard"}}{{$links := .Links}}{{$cbom := .CBOM}}{{with .C}}<section class="card crypto" id="crypto" aria-labelledby="crypto-h">
   <div class="section-head"><h2 id="crypto-h">Cryptography{{with .Severity}} <span class="sev sev-{{sev .}}">{{.}}</span>{{end}}</h2><span class="small"><a href="{{$cbom}}" download title="This host's cryptography as a CycloneDX 1.6 CBOM: algorithms, protocols, certificates and public keys, never a key itself">CBOM</a> · <a href="/crypto">Fleet view</a></span></div>

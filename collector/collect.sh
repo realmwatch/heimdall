@@ -29,7 +29,7 @@ export LC_ALL=C
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 
-VERSION=0.5.58
+VERSION=0.5.59
 FORMAT=heimdall.snapshot/v4
 
 die() { printf 'heimdall-collect: %s\n' "$*" >&2; exit 1; }
@@ -1183,6 +1183,135 @@ crypto_aptkeys() {
 			}'
 	done | head -n 25
 	rm -rf "$home"
+}
+
+# ── apt trust (sent as X-Heimdall-Apt-Trust) ────────────────────────────────
+
+# apt_trust: which keys apt trusts for which source, so the hub can tell
+# a repository whose vendor rotated (or lost) its signing key: "v1", then
+# "k=<path>|<FPR>:<expiry>;..." for each keyring (trusted.gpg,
+# trusted.gpg.d, /etc/apt/keyrings and every file a source's signed-by
+# names; "inline:<file>" for a deb822 source's inline key; "?" when it
+# can't be read, or there's no gpg to read it) with each primary key's
+# full fingerprint and expiry (epoch, "-" for none), and
+# "s=<file>|<uri>|<suite>|<comps>|<signed-by>" for each enabled source in
+# sources.list, *.list and deb822 *.sources (signed-by: paths, "inline",
+# "fpr:<FPR>,..." or "-" for none). Public keys only, through gpg
+# --show-keys in a throwaway home. At most 60 third-party sources and 40
+# of the distro's; within ~7500 bytes, keyrings no source names are
+# dropped first, then the distro's sources, then third-party ones.
+# HEIMDALL_APT_ROOT and HEIMDALL_GPG are for tests.
+apt_trust() {
+	root=${HEIMDALL_APT_ROOT:-}
+	apt=$root/etc/apt
+	gpg=${HEIMDALL_GPG:-gpg}
+	[ -d "$apt" ] || return 0
+	at=$(mktemp -d 2>/dev/null) || return 0
+	mkdir -m 700 "$at/home" "$at/inline"
+	# Sources, one-line format.
+	for f in "$apt/sources.list" "$apt"/sources.list.d/*.list; do
+		if [ ! -f "$f" ] || [ ! -r "$f" ]; then continue; fi
+		sed 's/#.*//' "$f" | awk -v f="${f#"$apt"/}" '
+			$1 != "deb" { next }
+			{
+				rest = $0; sub(/^[ \t]*deb[ \t]+/, "", rest); sb = "-"
+				if (substr(rest, 1, 1) == "[") {
+					e = index(rest, "]"); if (e == 0) next
+					no = split(substr(rest, 2, e - 2), o, /[ \t]+/); rest = substr(rest, e + 1)
+					for (i = 1; i <= no; i++) if (tolower(o[i]) ~ /^signed-by=/) sb = substr(o[i], 11)
+				}
+				n = split(rest, w); if (n < 2) next
+				c = ""; for (i = 3; i <= n; i++) c = c (c == "" ? "" : ",") w[i]
+				print "s=" f "|" w[1] "|" w[2] "|" (c == "" ? "-" : c) "|" sb
+			}'
+	done >"$at/src"
+	# Sources, deb822: an inline Signed-By key goes to a file of its own.
+	n=0
+	for f in "$apt"/sources.list.d/*.sources; do
+		if [ ! -f "$f" ] || [ ! -r "$f" ]; then continue; fi
+		n=$((n + 1))
+		awk -v f="${f#"$apt"/}" -v key="$at/inline/$n" '
+			function flush(   i, j, nu, ns, sb, nv, v, fp) {
+				if (types ~ /(^| )deb( |$)/ && tolower(enabled) != "no" && uris != "") {
+					sb = "-"
+					if (inl != "") { sb = "inline"; printf "%s", inl >>key; close(key) }
+					else if (sby != "") {
+						nv = split(sby, v, /[ ,]+/); fp = 1; sb = ""
+						for (i = 1; i <= nv; i++) { if (v[i] !~ /^[0-9A-Fa-f]+$/ || length(v[i]) != 40) fp = 0; sb = sb (sb == "" ? "" : ",") v[i] }
+						if (fp) sb = "fpr:" toupper(sb)
+					}
+					nu = split(uris, u, " "); ns = split(suites, s, " ")
+					for (i = 1; i <= nu; i++) for (j = 1; j <= ns; j++) print "s=" f "|" u[i] "|" s[j] "|" (comps == "" ? "-" : comps) "|" sb
+				}
+				types = uris = suites = comps = enabled = sby = inl = last = ""
+			}
+			/^[ \t]*$/ { flush(); next }
+			/^#/ { next }
+			/^[ \t]/ {
+				if (last == "signed-by" && sby == "") { l = $0; sub(/^[ \t]/, "", l); if (l == ".") l = ""; inl = inl l "\n" }
+				next
+			}
+			/^[A-Za-z-]+:/ {
+				k = tolower(substr($0, 1, index($0, ":") - 1)); v = substr($0, index($0, ":") + 1); last = k
+				gsub(/^[ \t]+|[ \t]+$/, "", v); gsub(/[ \t]+/, " ", v)
+				if (k == "types") types = v; else if (k == "uris") uris = v; else if (k == "suites") suites = v
+				else if (k == "enabled") enabled = v; else if (k == "signed-by") sby = v
+				else if (k == "components") { comps = v; gsub(/ /, ",", comps) }
+			}
+			END { flush() }' "$f"
+	done >>"$at/src"
+	# Keep what the hub can take: safe characters only, each line once.
+	awk -F'|' 'NF == 5 && $1 ~ /^s=[A-Za-z0-9._\/@+-]+$/ && $2 ~ /^[A-Za-z0-9._~:\/@%+=-]+$/ &&
+		$3 ~ /^[A-Za-z0-9._~\/+-]+$/ && $4 ~ /^[A-Za-z0-9._,~\/+-]+$/ && $5 ~ /^[A-Za-z0-9._,\/@+:-]+$/ && !seen[$0]++' \
+		"$at/src" >"$at/s"
+	# Distro mirrors' sources (sent last), and everyone else's.
+	awk -F'|' -v d="$at/sd" '{ h = $2; sub(/^[A-Za-z+]+:\/\//, "", h); sub(/[\/:].*/, "", h); h = tolower(h)
+		if (h ~ /(^|\.)(ubuntu\.com|debian\.org|canonical\.com)$/ && h !~ /^(ppa|esm)\./) { if (nd++ < 40) print >d }
+		else if (nt++ < 60) print }' "$at/s" >"$at/s3"
+	[ -f "$at/sd" ] || : >"$at/sd"
+	# Keyrings: apt's global ones, those sources name, then the rest.
+	{
+		for f in "$apt/trusted.gpg" "$apt"/trusted.gpg.d/*; do
+			[ -e "$f" ] && printf 'g %s\n' "/etc/apt${f#"$apt"}"
+		done
+		awk -F'|' '$5 != "-" && $5 != "inline" && $5 !~ /^fpr:/ { n = split($5, p, ","); for (i = 1; i <= n; i++) if (p[i] ~ /^\//) print "r " p[i] }' "$at/s"
+		for f in "$apt"/keyrings/*; do
+			[ -e "$f" ] && printf 'o %s\n' "/etc/apt${f#"$apt"}"
+		done
+	} | awk '!seen[$2]++' | head -n 40 >"$at/kl"
+	# apt_keys FILE: "<FPR>:<expiry>;..." of its primary keys, "?" for none.
+	apt_keys() {
+		if ! have "$gpg"; then
+			echo '?'
+			return 0
+		fi
+		"$gpg" --homedir "$at/home" --batch --no-autostart --show-keys --with-colons "$1" 2>/dev/null |
+			awk -F: '$1 == "pub" { e = ($7 ~ /^[0-9]+$/) ? $7 : "-"; want = 1; next }
+				$1 == "fpr" && want { if ($10 ~ /^[0-9A-F]+$/ && length($10) == 40 && n < 25) { o = o (o == "" ? "" : ";") $10 ":" e; n++ } want = 0 }
+				$1 == "sub" { want = 0 }
+				END { print (o == "" ? "?" : o) }'
+	}
+	while read -r kind p; do
+		case $p in *[!A-Za-z0-9._/@+-]*) continue ;; esac
+		f=$root$p
+		if [ -f "$f" ] && [ -r "$f" ]; then k=$(apt_keys "$f"); else k='?'; fi
+		printf '%s k=%s|%s\n' "$kind" "$p" "$k"
+	done <"$at/kl" >"$at/k"
+	n=0
+	for f in "$apt"/sources.list.d/*.sources; do
+		if [ ! -f "$f" ] || [ ! -r "$f" ]; then continue; fi
+		n=$((n + 1))
+		[ -s "$at/inline/$n" ] || continue
+		p="inline:${f#"$apt"/}"
+		case $p in *[!A-Za-z0-9._/@+:-]*) continue ;; esac
+		printf 'r k=%s|%s\n' "$p" "$(apt_keys "$at/inline/$n")"
+	done >>"$at/k"
+	{
+		sed -n 's/^[gr] //p' "$at/k"
+		cat "$at/s3" "$at/sd"
+		sed -n 's/^o //p' "$at/k"
+	} | awk 'BEGIN { n = 2 } { if (n + length($0) + 1 > 7500) next; out = out " " $0; n += length($0) + 1 } END { print "v1" out }'
+	rm -rf "$at"
 }
 
 # crypto_appkeys: "appkey=<root>|passport|<TYPE>:<bits>" for each site in
@@ -2606,6 +2735,11 @@ push() {
 	traffic_header=
 	tt=$(tls_traffic | tr -cd 'A-Za-z0-9._=:, -' | cut -c1-3000)
 	[ -z "$tt" ] || traffic_header="header = \"X-Heimdall-TLS-Traffic: $tt\""
+	# Which keys apt trusts for which source (apt_trust): fingerprints,
+	# paths and source lines only.
+	apttrust_header=
+	atr=$(apt_trust | tr -cd 'A-Za-z0-9._~:/@%+=|,;?! -' | cut -c1-7600)
+	[ -z "$atr" ] || apttrust_header="header = \"X-Heimdall-Apt-Trust: $atr\""
 	# Live patching: applied, and the CVEs the patch fixes (livepatch_state).
 	livepatch_header=
 	lp_state=$(livepatch_state | tr -cd 'A-Za-z0-9.=,_ -' | cut -c1-6000)
@@ -2639,7 +2773,7 @@ push() {
 	status=$(printf '%s\n' \
 		"header = \"Authorization: Bearer $token\"" \
 		'header = "Content-Type: application/json"' \
-		"$encoding" "$cacert" "$hostname_header" "$machine_header" "$triggers_header" "$agents_header" "$repos_header" "$branches_header" "$sites_header" "$php_header" "$node_header" "$crypto_header" "$traffic_header" "$apt_header" "$livepatch_header" "$ssh_header" "$release_header" "$origins_header" "$nginx_header" "$(privilege_config)" "$(logins_config)" |
+		"$encoding" "$cacert" "$hostname_header" "$machine_header" "$triggers_header" "$agents_header" "$repos_header" "$branches_header" "$sites_header" "$php_header" "$node_header" "$crypto_header" "$traffic_header" "$apttrust_header" "$apt_header" "$livepatch_header" "$ssh_header" "$release_header" "$origins_header" "$nginx_header" "$(privilege_config)" "$(logins_config)" |
 		"$curl" --config - --silent --show-error \
 			--proto '=https,http' --tlsv1.2 \
 			--connect-timeout 10 --max-time 120 \
@@ -2972,7 +3106,7 @@ usage() {
 	cat >&2 <<'EOF'
 usage: heimdall-collect --print | --push | --push-trips | --trips |
                         --site-repos | --site-branches | --sites | --php | --node | --crypto |
-                        --tls-traffic | --apt |
+                        --tls-traffic | --apt | --apt-trust |
                         --livepatch | --ssh |
                         --release | --origins | --nginx | --deploy-watches |
                         --logins | --version
@@ -3006,6 +3140,9 @@ usage: heimdall-collect --print | --push | --push-trips | --trips |
                 nginx.tls_log change adds)
   --apt         print when apt last refreshed its package lists, as --push
                 would send it
+  --apt-trust   print which keys apt trusts for which source, as --push would
+                send it: keyrings' fingerprints and expiry, and each enabled
+                source's URI, suite, components and signed-by
   --livepatch   print the live patch state --push would send (nothing where
                 the kernel can't take live patches)
   --ssh         print sshd's settings and listening addresses --push would
@@ -3061,7 +3198,7 @@ case $1 in
 deployed) deployed; exit 0 ;; # any user, root too: it only touches a file
 # For heimdall-collect-soon.service (root), not for people:
 event-allowed) if event_allowed; then exit 0; else exit 1; fi ;;
---print | --push | --push-trips | --trips | --site-repos | --site-branches | --sites | --php | --node | --crypto | --tls-traffic | --apt | --livepatch | --ssh | --release | --origins | --nginx | --deploy-watches | --logins) ;;
+--print | --push | --push-trips | --trips | --site-repos | --site-branches | --sites | --php | --node | --crypto | --tls-traffic | --apt | --apt-trust | --livepatch | --ssh | --release | --origins | --nginx | --deploy-watches | --logins) ;;
 *) usage ;;
 esac
 
@@ -3097,6 +3234,7 @@ case $1 in
 --node) sites_json | node_state; echo ;;
 --crypto) sites_json | crypto_state; echo ;;
 --tls-traffic) tls_traffic; echo ;;
+--apt-trust) apt_trust ;;
 --sites) sites_state; echo ;;
 --apt) apt_state; echo ;;
 --livepatch) livepatch_state; echo ;;

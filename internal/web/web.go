@@ -254,6 +254,9 @@ func New(cfg Config, st *store.Store, a Authenticator, search SearchFunc, log *s
 	mux.HandleFunc("GET /crypto", s.requireAuth(s.withScope(s.cryptoPage)))           // crypto inventory (crypto.go)
 	mux.HandleFunc("GET /crypto/cbom.json", s.requireAuth(s.withScope(s.cryptoCBOM))) // the inventory as a CBOM (cryptopolicy.go)
 	mux.HandleFunc("POST /crypto/policy", s.requireAuth(s.cryptoPolicySet))           // an org's post-quantum policy
+	mux.HandleFunc("GET /apt-keys", s.requireAuth(s.aptKeysPage))                     // apt repository key rotations (aptkeys.go)
+	mux.HandleFunc("POST /apt-keys", s.requireAuth(s.aptKeysSave))
+	mux.HandleFunc("POST /apt-keys/remove", s.requireAuth(s.aptKeysRemove))
 	mux.HandleFunc("GET /hosts/{org}/{host}/cbom.json", s.requireAuth(s.hostCBOM))
 	mux.HandleFunc("GET /plans", s.requireAuth(s.plansPage))
 	mux.HandleFunc("GET /proposals", s.requireAuth(s.proposalsPage)) // proposal states from a change-management tool (proposals.go)
@@ -697,6 +700,7 @@ func parsePages() (map[string]*template.Template, error) {
 	names = append(names, "notifications")                       // push notifications (notifications.go)
 	names = append(names, "updates")                             // Admin > Updates (upgrades.go)
 	names = append(names, "crypto")                              // crypto inventory (crypto.go)
+	names = append(names, "aptkeys")                             // apt key rotations (aptkeys.go)
 	pages := make(map[string]*template.Template, len(names))
 	for _, n := range names {
 		t, err := template.New(n).Funcs(funcs).ParseFS(templatesFS, "templates/layout.html", "templates/partials.html", "templates/ai.html", "templates/"+n+".html")

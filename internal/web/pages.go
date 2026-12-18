@@ -163,6 +163,7 @@ type hostBody struct {
 	Proposals      []changeView
 	NginxHTTP2Off  string           // drafts turning off nginx's HTTP/2 (changelink.go)
 	CryptoLinks    []cryptoHostLink // crypto fix proposals, by issue (cryptofix.go)
+	AptLinks       []cryptoHostLink // apt trust fix proposals, by issue (aptkeys.go)
 	NginxRestart   string           // drafts restarting nginx onto its updated binary
 	NginxSwitch    string           // drafts moving nginx from the removed ondrej/nginx PPA to nginx.org
 	NginxUpdate    string           // drafts upgrading nginx to the version that fixes its findings
@@ -357,6 +358,7 @@ func (s *server) hostPage(w http.ResponseWriter, r *http.Request, v *auth.Viewer
 	body.CleanupURL = s.cfg.ChangeLink.releaseCleanupLink(host.OrgSlug, host.Name, body.Report.ReleaseLeftovers)
 	body.NginxHTTP2Off = s.cfg.ChangeLink.nginxHTTP2OffLink(host.OrgSlug, host.Name, body.Report)
 	body.CryptoLinks = s.cfg.ChangeLink.cryptoHostLinks(host.OrgSlug, host.Name, body.Report.Crypto, body.CanOperate)
+	body.AptLinks = s.cfg.ChangeLink.aptHostLinks(host.OrgSlug, host.Name, body.Report.AptTrust, body.CanOperate)
 	body.NginxRestart = s.cfg.ChangeLink.nginxRestartLink(host.OrgSlug, host.Name, body.Report)
 	body.NginxSwitch = s.cfg.ChangeLink.nginxSourceSwitchLink(host.OrgSlug, host.Name, body.Report)
 	body.NginxUpdate = s.cfg.ChangeLink.nginxUpdateLink(host.OrgSlug, host.Name, body.Report)
