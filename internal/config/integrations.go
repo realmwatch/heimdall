@@ -45,10 +45,13 @@ type ChangeLink struct {
 }
 
 // BulkActionNames are the actions Heimdall can propose for several hosts
-// at once: a patch plan's, in its column order, then /crypto's.
+// at once: a patch plan's, in its column order, then /crypto's, then
+// /apt-keys'. Every fix the web package marks bulk must be here, or the
+// hub refuses a config that lists it (TestBulkFixesAreConfigurable).
 var BulkActionNames = []string{"updates.install", "system.reboot", "kernel.remove", "collector.upgrade",
 	"php.source.sury_org", "nginx.source.nginx_org", "service.restart", "nodejs.default_upgrade",
-	"nginx.tls_profile", "ssh.hostkey_remove"}
+	"nginx.tls_profile", "ssh.hostkey_remove", "nginx.tls_pq", "nginx.tls_log",
+	"apt.repo_key"}
 
 // DefaultBulkActions are BulkActions when they aren't set: what the tool
 // took for several hosts when the setting was added.
