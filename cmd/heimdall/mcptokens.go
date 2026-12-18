@@ -28,15 +28,15 @@ func mcpUser(a *app, s *store.Store, email string) (store.User, error) {
 }
 
 func cmdMCPTokenCreate(a *app, args []string) error {
-	fs := a.flags("user mcp-token create", "[--name laptop] [--purpose mcp|threats] <email>")
+	fs := a.flags("user mcp-token create", "[--name laptop] [--purpose mcp|threats|activity] <email>")
 	name := fs.String("name", "", "label for this token, e.g. the device (default: the purpose)")
-	purpose := fs.String("purpose", store.PurposeMCP, "mcp (the MCP endpoint) or threats (the threat list's REST API, docs/threats.md)")
+	purpose := fs.String("purpose", store.PurposeMCP, "mcp (the MCP endpoint), threats (the threat list's REST API, docs/threats.md) or activity (the activity feed, docs/activity.md)")
 	pos, err := parse(fs, args, 1)
 	if err != nil {
 		return err
 	}
 	if store.TokenPrefix(*purpose) == "" {
-		return fmt.Errorf("--purpose must be mcp or threats")
+		return fmt.Errorf("--purpose must be mcp, threats or activity")
 	}
 	s, err := a.openStore()
 	if err != nil {
@@ -55,6 +55,13 @@ func cmdMCPTokenCreate(a *app, args []string) error {
 		fmt.Fprintf(a.stderr, "Created threat-list token %d for %s (shown once). It reads only /api/v1/threats, "+
 			"over what their UI login can see; it can't use /mcp.\n"+
 			"Pull with: curl --config <file holding: header = \"Authorization: Bearer <token>\"> https://<hub>/api/v1/threats?format=plain\n\n", id, u.Email)
+		fmt.Fprintln(a.stdout, token)
+		return nil
+	}
+	if *purpose == store.PurposeActivity {
+		fmt.Fprintf(a.stderr, "Created activity-feed token %d for %s (shown once). It reads only /feeds/activity.atom, "+
+			"over what their UI login can see.\n"+
+			"Subscribe a feed reader to: https://<hub>/feeds/activity.atom?token=<token> (docs/activity.md)\n\n", id, u.Email)
 		fmt.Fprintln(a.stdout, token)
 		return nil
 	}

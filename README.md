@@ -128,6 +128,7 @@ Most PHP apps are a site on a shared box, so Heimdall inventories **sites**, not
 ### Fleet views
 - **Dashboard:** hosts by risk, KEV hits, EOL systems, hosts with pending reboots, and stale hosts that haven't checked in for N days
 - **Inventory:** every host's OS, kernel, runtimes (PHP, Node.js, Python, nginx, Apache) and collector in one table; hover over or tap a version to see when it came out and the newest release in its branch, with **new** and **behind** markers (a distro's own build is never called behind). See [Inventory](docs/inventory.md)
+- **Activity:** what happened on each host (packages upgraded, with the security ones counted, reboots, collector upgrades, proposals your change-management tool finished, hosts going quiet and coming back) on one page, as an Atom feed for your feed reader (with a personal feed token), and optionally as a batched chat or email notification. See [Activity](docs/activity.md)
 - **Search:** queries such as "every host running `openssl` < `3.0.13`" or "which hosts still have PHP 8.1?"
 - **Reports:** a summary you can print or export (per org on multi-org installs)
 - **Drift:** compare hosts that should match, e.g. all `web` nodes in `prod`

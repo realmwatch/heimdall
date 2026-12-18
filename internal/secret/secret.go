@@ -28,6 +28,10 @@ const MCPPrefix = "hmd_mcp_"
 // ThreatsPrefix marks per-user tokens for the threat list's REST API.
 const ThreatsPrefix = "hmd_threats_"
 
+// ActivityPrefix marks per-user tokens for the activity feed
+// (/feeds/activity.atom), which a feed reader sends in the URL.
+const ActivityPrefix = "hmd_activity_"
+
 // ChangesPrefix marks per-org change-status tokens: a change-management
 // tool reports its proposals' states with one (POST /api/v1/changes).
 const ChangesPrefix = "hmd_changes_"

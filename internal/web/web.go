@@ -180,6 +180,7 @@ type server struct {
 	cookieName string
 	pages      map[string]*template.Template
 	tokenLimit tokenLimiter // MCP token creation, per user
+	feedFails  failLimiter  // bad activity-feed tokens, per address (activity.go)
 	// handoffLimit: one hand-off per site and agent every few minutes.
 	handoffLimit handoffLimiter
 	nav          navCache      // the sidebar's badges, per user (nav.go)
@@ -255,7 +256,13 @@ func New(cfg Config, st *store.Store, a Authenticator, search SearchFunc, log *s
 	mux.HandleFunc("GET /crypto/cbom.json", s.requireAuth(s.withScope(s.cryptoCBOM))) // the inventory as a CBOM (cryptopolicy.go)
 	mux.HandleFunc("POST /crypto/policy", s.requireAuth(s.cryptoPolicySet))           // an org's post-quantum policy
 	mux.HandleFunc("GET /inventory", s.requireAuth(s.withScope(s.inventoryPage)))     // versions across the fleet (inventory.go)
-	mux.HandleFunc("GET /apt-keys", s.requireAuth(s.aptKeysPage))                     // apt repository key rotations (aptkeys.go)
+	mux.HandleFunc("GET /activity", s.requireAuth(s.withScope(s.activityPage)))       // what happened on hosts (activity.go)
+	mux.HandleFunc("POST /activity/tokens", s.requireAuth(s.activityTokenCreate))
+	mux.HandleFunc("POST /activity/tokens/revoke", s.requireAuth(s.activityTokenRevoke))
+	// The activity feed takes a feed token, not a session: feed readers
+	// can't sign in (activity.go).
+	mux.HandleFunc("GET /feeds/activity.atom", s.activityFeed)
+	mux.HandleFunc("GET /apt-keys", s.requireAuth(s.aptKeysPage)) // apt repository key rotations (aptkeys.go)
 	mux.HandleFunc("POST /apt-keys", s.requireAuth(s.aptKeysSave))
 	mux.HandleFunc("POST /apt-keys/remove", s.requireAuth(s.aptKeysRemove))
 	mux.HandleFunc("GET /hosts/{org}/{host}/cbom.json", s.requireAuth(s.hostCBOM))
@@ -703,6 +710,7 @@ func parsePages() (map[string]*template.Template, error) {
 	names = append(names, "crypto")                              // crypto inventory (crypto.go)
 	names = append(names, "aptkeys")                             // apt key rotations (aptkeys.go)
 	names = append(names, "inventory")                           // versions across the fleet (inventory.go)
+	names = append(names, "activity")                            // what happened on hosts (activity.go)
 	pages := make(map[string]*template.Template, len(names))
 	for _, n := range names {
 		t, err := template.New(n).Funcs(funcs).ParseFS(templatesFS, "templates/layout.html", "templates/partials.html", "templates/ai.html", "templates/"+n+".html")

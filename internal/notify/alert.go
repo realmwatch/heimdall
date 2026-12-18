@@ -19,6 +19,9 @@ const (
 	// (internal/anomaly/fleet.go), and later, it's back.
 	KindIngestDown = "ingest_down"
 	KindIngestBack = "ingest_back"
+	// What happened on hosts ([notify] alert_activity, docs/activity.md):
+	// updates, reboots, finished proposals. Counts only.
+	KindActivity = "activity"
 )
 
 // Alert is an immediate notice: hosts went silent, came back, or raised a
@@ -27,15 +30,26 @@ const (
 // packages, versions, findings or the anomaly's own summary (which can name
 // packages or users). The type has no field that could.
 type Alert struct {
-	Kind        string         `json:"kind"` // KindSilent, KindBack, KindAnomaly or KindTest
-	GeneratedAt time.Time      `json:"generated_at"`
-	Hosts       []string       `json:"hosts"` // "org/host"
-	Count       int            `json:"count"`
-	AlertAfter  string         `json:"alert_after,omitempty"` // the threshold, e.g. "3h0m0s"
-	Anomalies   []AlertAnomaly `json:"anomalies,omitempty"`   // KindAnomaly only
-	URL         string         `json:"url"`                   // link to the UI's Anomalies page
-	Ban         *AlertBan      `json:"ban,omitempty"`         // KindBan and KindBanShadow only (ban.go)
-	Fleet       *AlertFleet    `json:"fleet,omitempty"`       // KindIngestDown and KindIngestBack only
+	Kind        string          `json:"kind"` // KindSilent, KindBack, KindAnomaly or KindTest
+	GeneratedAt time.Time       `json:"generated_at"`
+	Hosts       []string        `json:"hosts"` // "org/host"
+	Count       int             `json:"count"`
+	AlertAfter  string          `json:"alert_after,omitempty"` // the threshold, e.g. "3h0m0s"
+	Anomalies   []AlertAnomaly  `json:"anomalies,omitempty"`   // KindAnomaly only
+	URL         string          `json:"url"`                   // link to the UI's Anomalies page
+	Ban         *AlertBan       `json:"ban,omitempty"`         // KindBan and KindBanShadow only (ban.go)
+	Fleet       *AlertFleet     `json:"fleet,omitempty"`       // KindIngestDown and KindIngestBack only
+	Activity    []AlertActivity `json:"activity,omitempty"`    // KindActivity only
+}
+
+// AlertActivity is one event in an activity notice: the host (or a
+// proposal's hosts), the event's kind and a counts-only label such as "14
+// packages upgraded (2 security)" or "rebooted after 43 days up". It never
+// carries package names or versions.
+type AlertActivity struct {
+	Host  string `json:"host"` // "org/host"
+	Kind  string `json:"kind"`
+	Label string `json:"label"`
 }
 
 // AlertFleet is an org whose hosts went quiet at once: counts, when, and
@@ -127,6 +141,8 @@ func (a Alert) Subject() string {
 		return fmt.Sprintf("Heimdall: %d new %s", a.Count, plural(a.Count, "anomaly needs a look", "anomalies need a look"))
 	case KindTest:
 		return "Heimdall: test message"
+	case KindActivity:
+		return fmt.Sprintf("Heimdall: activity on %d %s", a.Count, plural(a.Count, "host", "hosts"))
 	}
 	return fmt.Sprintf("Heimdall: %d %s stopped reporting", a.Count, plural(a.Count, "host", "hosts"))
 }
@@ -142,7 +158,7 @@ func (a Alert) Severity() string {
 	switch a.Kind {
 	case KindBack, KindIngestBack:
 		return "ok"
-	case KindTest:
+	case KindTest, KindActivity:
 		return "info"
 	case KindAnomaly:
 		sev := "medium"
@@ -186,6 +202,8 @@ func (a Alert) lead() string {
 		return "New as of " + at + ":"
 	case KindTest:
 		return "This is a test from heimdall notify test, sent " + at + ". Alerts and digests will arrive here."
+	case KindActivity:
+		return "Up to " + at + ":"
 	}
 	return "No report " + a.quietFor() + ", as of " + at + ":"
 }
@@ -206,6 +224,8 @@ func (a Alert) note() string {
 		return "Review and acknowledge them on the Anomalies page."
 	case KindTest:
 		return ""
+	case KindActivity:
+		return "Which packages and versions changed is on the Activity page and in its feed."
 	}
 	return "A collector that stops is the easiest way to hide changes. Check whether the host is down or its collector was disabled."
 }
@@ -220,6 +240,13 @@ func (a Alert) lines() []hostLine {
 	}
 	if a.Kind == KindIngestBack {
 		return nil
+	}
+	if a.Kind == KindActivity {
+		out := make([]hostLine, 0, len(a.Activity))
+		for _, e := range a.Activity {
+			out = append(out, hostLine{Host: clean(e.Host, 160), Label: clean(e.Label, 120)})
+		}
+		return out
 	}
 	if a.Kind == KindAnomaly {
 		out := make([]hostLine, 0, len(a.Anomalies))
@@ -273,6 +300,9 @@ func (a Alert) footer() string {
 	if a.Kind == KindTest {
 		return "Test only: nothing needs doing."
 	}
+	if a.Kind == KindActivity {
+		return "This notice only contains host names and counts, by design."
+	}
 	return "This alert only contains host names, by design."
 }
 
@@ -289,6 +319,13 @@ func (a Alert) capped() Alert {
 			ans = append(ans, AlertAnomaly{Host: clean(an.Host, 160), Rule: clean(an.Rule, 40), Severity: clean(an.Severity, 16)})
 		}
 		a.Anomalies = ans
+	}
+	if len(a.Activity) > 0 {
+		acts := make([]AlertActivity, 0, min(len(a.Activity), maxAlertHosts))
+		for _, e := range a.Activity[:min(len(a.Activity), maxAlertHosts)] {
+			acts = append(acts, AlertActivity{Host: clean(e.Host, 160), Kind: clean(e.Kind, 16), Label: clean(e.Label, 120)})
+		}
+		a.Activity = acts
 	}
 	if a.Ban != nil {
 		a.Ban = a.banCapped()

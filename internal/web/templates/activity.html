@@ -1,0 +1,88 @@
+{{define "content"}}{{$csrf := .CSRF}}{{with .Body}}
+<div class="head">
+  <h1>Activity</h1>
+  <span class="muted head-sub">{{.Count}}{{if .Full}}+{{end}} in the last 30 days</span>
+  <form method="get" action="/activity" class="filter">
+    {{if .ShowOrgs}}<label>Org
+      <select name="org">
+        <option value="">All</option>
+        {{range .Orgs}}<option value="{{.Slug}}"{{if eq .Slug $.Body.Org}} selected{{end}}>{{.Name}}</option>{{end}}
+      </select>
+    </label>{{end}}
+    <label>Host <input type="text" name="host" value="{{.Host}}" maxlength="253" placeholder="any" autocomplete="off"></label>
+    {{range .Kinds}}{{if and .Current .Value}}<input type="hidden" name="kind" value="{{.Value}}">{{end}}{{end}}
+    <button type="submit">Filter</button>
+  </form>
+</div>
+<p class="lede">What happened on your hosts: packages upgraded, added or removed, reboots, collector upgrades, proposals that finished, and hosts that stopped reporting or came back. Subscribe to the same list in a feed reader below.</p>
+{{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}
+{{if .Error}}<p class="alert" role="alert">{{.Error}}</p>{{end}}
+
+<nav class="filter-chips quick" aria-label="Kind">
+  {{range .Kinds}}<a href="{{.Href}}"{{if .Current}} aria-current="true"{{end}}>{{.Label}}</a>{{end}}
+  {{with .Clear}}<a href="{{.}}" title="Remove every filter">clear filters <span aria-hidden="true">✕</span></a>{{end}}
+</nav>
+
+{{range .Days}}
+<section class="activity-day" aria-label="{{.Label}}">
+  <h2 class="activity-date">{{.Label}}</h2>
+  <ul class="activity-list">
+  {{range .Entries}}
+    <li class="activity-item kind-{{.Kind}}">
+      <span class="pill activity-kind">{{.Label}}</span>
+      <span class="activity-time small muted">{{ts .At}}</span>
+      <div class="activity-body">
+        {{if eq .Kind "change"}}
+        <p><code>{{if .Data.Action}}{{.Data.Action}}{{else}}change{{end}}</code> {{.StateWords}} on {{range $i, $h := .ChangeHosts}}{{if $i}}, {{end}}<a href="{{$h.URL}}">{{$h.Name}}</a>{{end}} <span class="muted small">{{.Org}}</span>{{with .ChangeURL}} · <a href="{{.}}" rel="noopener noreferrer">proposal</a>{{end}}</p>
+        {{with .Data.Detail}}<p class="muted small">{{.}}</p>{{end}}
+        {{else}}
+        <p><a href="{{.HostURL}}">{{.Host}}</a> <span class="muted small">{{.Org}}</span> · {{.Title}}</p>
+        {{if eq .Kind "updates"}}{{if .Data.Packages}}
+        <details><summary>Packages</summary>
+          <ul class="activity-pkgs">{{range .Data.Packages}}
+            <li><code>{{.Name}}</code> {{if not .From}}added, {{.To}}{{else if not .To}}removed, was {{.From}}{{else}}{{.From}} → {{.To}}{{end}}{{if .Security}} <span class="pill warn">security</span>{{end}}{{if .Down}} <span class="pill bad">downgrade</span>{{end}}</li>{{end}}
+          </ul>
+          {{if .More}}<p class="muted small">… and {{.More}} more. <a href="{{.ChangesURL}}">What changed</a></p>{{end}}
+        </details>{{end}}{{end}}
+        {{if eq .Kind "reboot"}}<p class="muted small">{{with .UpFor}}Up {{.}} before. {{end}}{{if .Data.KernelTo}}Kernel {{.Data.KernelFrom}} → {{.Data.KernelTo}}. {{end}}{{if .Data.RebootCleared}}The pending reboot is no longer required.{{end}}</p>{{end}}
+        {{end}}
+      </div>
+    </li>
+  {{end}}
+  </ul>
+</section>
+{{else}}<p class="empty">Nothing in the last 30 days{{if .Clear}} that matches these filters{{end}}. Activity starts with each host's next report after the hub is upgraded.</p>{{end}}
+
+<section class="card" id="feed" aria-labelledby="feed-h">
+  <h2 id="feed-h">Subscribe in a feed reader</h2>
+  {{if .NewToken}}
+  <p><strong>Copy this feed address now. You won't see it again</strong>: it holds your new token <em>{{.NewName}}</em>, and Heimdall keeps only a hash. If you lose it, revoke the token and create another.</p>
+  <div class="codebox"><code id="new-feed">{{.NewFeedURL}}</code><button type="button" class="copy" data-copy="new-feed" hidden>Copy</button></div>
+  <p class="hint">Treat it like a password. Anyone with the address can read this feed: host names, packages and versions, over what you can see in Heimdall. The token works only for this feed. A cloud feed reader keeps the address on its servers, so prefer one that runs on your computer or your own network.</p>
+  {{end}}
+  <p class="muted">The feed is Atom, with the newest 100 events from the last 30 days. It follows this page's filters: <code>{{.FeedBase}}</code> plus <code>&amp;token=</code> (or <code>?token=</code>) and your token. You can also send the token as <code>Authorization: Bearer</code>. <code>kind</code> takes several kinds, comma-separated. A proxy or access gateway in front of Heimdall has to let <code>/feeds/</code> through without its own sign-in; the token protects it. See <a href="https://github.com/realmwatch/heimdall/blob/main/docs/activity.md" rel="noopener">docs/activity.md</a>.</p>
+  {{if .Tokens}}
+  <div class="scroll"><table class="tokens">
+    <thead><tr><th>Name</th><th class="created">Created</th><th>Last used</th><th><span class="sr-only">Actions</span></th></tr></thead>
+    <tbody>{{range .Tokens}}<tr>
+      <td class="token-name">{{.Name}}</td>
+      <td class="created" title="{{fullDate .Created}}">{{dayAgo .Created}}</td>
+      <td>{{if .LastUsed}}<span title="{{fullDate .LastUsed}}">{{dayAgo .LastUsed}}</span>{{else}}<span class="muted">never</span>{{end}}</td>
+      <td class="token-act"><form method="post" action="/activity/tokens/revoke" class="inline">
+        <input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="id" value="{{.ID}}">
+        <button type="submit" class="link" aria-label="Revoke {{.Name}}">Revoke</button>
+      </form></td>
+    </tr>{{end}}</tbody>
+  </table></div>
+  {{end}}
+  {{if .TokensFull}}<p class="muted">You have {{.MaxTokens}} feed tokens, the most allowed. Revoke one to create another.</p>
+  {{else}}
+  <form method="post" action="{{.CreateAction}}" class="row token-form">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <label>Name <input type="text" name="name" required maxlength="100" placeholder="Feed reader on my laptop" autocomplete="off" value="{{if not .NewToken}}{{.NewName}}{{end}}"></label>
+    <button type="submit">Create feed token</button>
+  </form>
+  <p class="hint">The new feed address uses the filters this page has now.</p>
+  {{end}}
+</section>
+{{end}}{{end}}

@@ -17,13 +17,17 @@ import (
 const (
 	PurposeMCP     = "mcp"     // the MCP endpoint (/mcp)
 	PurposeThreats = "threats" // the threat list's REST API (/api/v1/threats*)
+	// PurposeActivity: the activity feed (/feeds/activity.atom, migration
+	// 0068), which a feed reader sends in the URL.
+	PurposeActivity = "activity"
 )
 
 // TokenPurposes are the valid purposes.
-var TokenPurposes = []string{PurposeMCP, PurposeThreats}
+var TokenPurposes = []string{PurposeMCP, PurposeThreats, PurposeActivity}
 
 // tokenPrefix is each purpose's token prefix.
-var tokenPrefix = map[string]string{PurposeMCP: secret.MCPPrefix, PurposeThreats: secret.ThreatsPrefix}
+var tokenPrefix = map[string]string{PurposeMCP: secret.MCPPrefix, PurposeThreats: secret.ThreatsPrefix,
+	PurposeActivity: secret.ActivityPrefix}
 
 // TokenPrefix is the prefix a purpose's tokens start with ("" if invalid).
 func TokenPrefix(purpose string) string { return tokenPrefix[purpose] }
@@ -50,7 +54,7 @@ func (s *Store) CreateMCPToken(ctx context.Context, actor string, userID int64, 
 func (s *Store) CreateToken(ctx context.Context, actor string, userID int64, name, purpose string) (string, int64, error) {
 	prefix := tokenPrefix[purpose]
 	if prefix == "" {
-		return "", 0, &ValidationError{"purpose", "must be mcp or threats"}
+		return "", 0, &ValidationError{"purpose", "must be mcp, threats or activity"}
 	}
 	name, err := normalizeName("name", firstNonEmpty(name, purpose))
 	if err != nil {

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/realmwatch/heimdall/internal/activity"
 	"github.com/realmwatch/heimdall/internal/snapshot"
 )
 
@@ -180,6 +181,14 @@ func (s *Store) SaveReport(ctx context.Context, n NewSnapshot, anomalies []Anoma
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
+		// The previous report, for activity (activity.go).
+		var prev activity.State
+		var prevPM string
+		if latestID != 0 {
+			if prev, prevPM, err = previousReport(ctx, tx, latestID); err != nil {
+				return err
+			}
+		}
 		if latestID != 0 && string(latestInventory) == string(inventory[:]) {
 			var dup int
 			if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM snapshots WHERE host_id = ? AND payload_sha256 = ?`,
@@ -201,6 +210,9 @@ func (s *Store) SaveReport(ctx context.Context, n NewSnapshot, anomalies []Anoma
 				return err
 			}
 			saved.SnapshotID, saved.Unchanged = latestID, true
+			if err := recordReportActivity(ctx, tx, n, latestID, prev, prevPM, false); err != nil {
+				return err
+			}
 			// A plan item marked done after the fix was installed is
 			// confirmed by the next report, changed or not.
 			if err := verifyPlanItems(ctx, tx, n.Host.ID, latestID, received); err != nil {
@@ -255,6 +267,9 @@ func (s *Store) SaveReport(ctx context.Context, n NewSnapshot, anomalies []Anoma
 			return err
 		}
 		if err := saveV3(ctx, tx, id, snap); err != nil {
+			return err
+		}
+		if err := recordReportActivity(ctx, tx, n, latestID, prev, prevPM, true); err != nil {
 			return err
 		}
 		if err := verifyPlanItems(ctx, tx, n.Host.ID, id, received); err != nil {
