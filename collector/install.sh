@@ -58,7 +58,7 @@ cosign_bin() {
 		u=https://github.com/sigstore/cosign/releases/download/$COSIGN_VERSION/cosign-linux-$c
 		install -d -m 0755 /usr/local/lib/heimdall
 		if command -v curl >/dev/null 2>&1; then
-			curl -fsSL --proto '=https' --tlsv1.2 -o "$b.tmp" "$u" || return 1
+			curl -fsSL --proto '=https' --tlsv1.2 --retry 3 --retry-delay 2 --connect-timeout 20 -o "$b.tmp" "$u" || return 1
 		else
 			wget -q -O "$b.tmp" "$u" || return 1
 		fi
@@ -192,7 +192,7 @@ fetch() { # fetch NAME into $work
 	if [ -n "$from_dir" ]; then
 		cp "$from_dir/$1" "$work/$1" || die "missing $from_dir/$1"
 	elif have curl; then
-		curl -fsSL --proto '=https' --tlsv1.2 -o "$work/$1" "$RELEASES/$version/$1" || die "download failed: $1"
+		curl -fsSL --proto '=https' --tlsv1.2 --retry 3 --retry-delay 2 --connect-timeout 20 -o "$work/$1" "$RELEASES/$version/$1" || die "download failed: $1"
 	elif have wget; then
 		wget -q -O "$work/$1" "$RELEASES/$version/$1" || die "download failed: $1"
 	else

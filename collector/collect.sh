@@ -29,7 +29,7 @@ export LC_ALL=C
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 
-VERSION=0.5.60
+VERSION=0.5.61
 FORMAT=heimdall.snapshot/v4
 
 die() { printf 'heimdall-collect: %s\n' "$*" >&2; exit 1; }
@@ -2925,7 +2925,7 @@ cosign_bin() {
 		u=https://github.com/sigstore/cosign/releases/download/$COSIGN_VERSION/cosign-linux-$c
 		install -d -m 0755 /usr/local/lib/heimdall
 		if command -v curl >/dev/null 2>&1; then
-			curl -fsSL --proto '=https' --tlsv1.2 -o "$b.tmp" "$u" || return 1
+			curl -fsSL --proto '=https' --tlsv1.2 --retry 3 --retry-delay 2 --connect-timeout 20 -o "$b.tmp" "$u" || return 1
 		else
 			wget -q -O "$b.tmp" "$u" || return 1
 		fi
@@ -3022,7 +3022,7 @@ upgrade() {
 	files='install.sh SHA256SUMS'
 	[ "$sigcheck" = 0 ] || files="$files SHA256SUMS.sigstore.json"
 	for f in $files; do
-		curl -fsSL --proto '=https' --tlsv1.2 -o "$work/$f" "$RELEASES/$want/$f" || die "download failed: $RELEASES/$want/$f"
+		curl -fsSL --proto '=https' --tlsv1.2 --retry 3 --retry-delay 2 --connect-timeout 20 -o "$work/$f" "$RELEASES/$want/$f" || die "download failed: $RELEASES/$want/$f"
 	done
 	if [ "$sigcheck" = 1 ]; then
 		verify_release "$work"
