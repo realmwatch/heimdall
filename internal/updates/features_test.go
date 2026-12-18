@@ -32,17 +32,20 @@ func TestMissingFeatures(t *testing.T) {
 		}
 		return out
 	}
-	if got := keys("0.5.51"); len(got) != 5 || got[0] != FeaturePQInventory || got[1] != FeatureTLSTraffic || got[2] != FeatureTLSProbes || got[3] != FeatureCrypto || got[4] != FeatureLoginKeys {
+	if got := keys("0.5.51"); len(got) != 6 || got[0] != FeatureAptTrust || got[1] != FeaturePQInventory || got[2] != FeatureTLSTraffic || got[3] != FeatureTLSProbes || got[4] != FeatureCrypto || got[5] != FeatureLoginKeys {
 		t.Errorf("0.5.51 lacks %v", got)
 	}
-	if got := keys("v0.5.52"); len(got) != 3 || got[0] != FeaturePQInventory || got[1] != FeatureTLSTraffic || got[2] != FeatureTLSProbes {
+	if got := keys("v0.5.52"); len(got) != 4 || got[0] != FeatureAptTrust || got[1] != FeaturePQInventory || got[2] != FeatureTLSTraffic || got[3] != FeatureTLSProbes {
 		t.Errorf("v0.5.52 lacks %v", got)
 	}
-	if got := keys("0.5.53"); len(got) != 2 || got[0] != FeaturePQInventory || got[1] != FeatureTLSTraffic {
+	if got := keys("0.5.53"); len(got) != 3 || got[0] != FeatureAptTrust || got[1] != FeaturePQInventory || got[2] != FeatureTLSTraffic {
 		t.Errorf("0.5.53 lacks %v", got)
 	}
-	if got := keys("0.5.57"); got != nil {
+	if got := keys("0.5.57"); len(got) != 1 || got[0] != FeatureAptTrust {
 		t.Errorf("0.5.57 lacks %v", got)
+	}
+	if got := keys("0.5.59"); got != nil {
+		t.Errorf("0.5.59 lacks %v", got)
 	}
 	if len(keys("0.4.40")) != len(CollectorFeatures) {
 		t.Error("a very old collector should lack everything")

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/realmwatch/heimdall/internal/apttrust"
 	"github.com/realmwatch/heimdall/internal/clientonly"
 	"github.com/realmwatch/heimdall/internal/composer"
 	"github.com/realmwatch/heimdall/internal/cryptoinv"
@@ -82,6 +83,11 @@ type Host struct {
 	// through internal/cryptoinv's catalog; nil before its collector
 	// reports it (0.5.52). Weak items there are a medium finding.
 	Crypto *cryptoinv.Inventory `json:"crypto,omitempty"`
+	// AptTrust is which keys apt trusts for which repository, judged
+	// against the key rotations Heimdall knows (internal/apttrust): nil
+	// before its collector reports it (0.5.59) and with no refresh
+	// failures reported.
+	AptTrust *apttrust.Trust `json:"apt_trust,omitempty"`
 	// Collector is the host's collector: its version, whether upgrading it
 	// would change it, and what the hub can't see until it's upgraded.
 	Collector *CollectorState `json:"collector,omitempty"`
@@ -345,6 +351,18 @@ func Build(ctx context.Context, st *store.Store, f Filter, now time.Time) (*Repo
 	if err != nil {
 		return nil, err
 	}
+	aptTrusts, err := st.HostAptTrusts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	aptAuths, err := st.HostAptAuths(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rotations, err := st.AptKeyRotations(ctx)
+	if err != nil {
+		return nil, err
+	}
 	kept, err := st.KeptPackagesAll(ctx)
 	if err != nil {
 		return nil, err
@@ -528,6 +546,15 @@ func Build(ctx context.Context, st *store.Store, f Filter, now time.Time) (*Repo
 			}
 			host.Crypto = cryptoinv.AnalyzeHost(c, pk)
 		}
+		var trust *store.HostAptTrust
+		if t, ok := aptTrusts[h.ID]; ok {
+			trust = &t
+		}
+		var auth *store.HostAptAuth
+		if a, ok := aptAuths[h.ID]; ok {
+			auth = &a
+		}
+		host.AptTrust = apttrust.Analyze(trust, auth, rotations, now)
 		host.Collector = collectorState(sum.CollectorVersion, findings.PackageManager(inv) == "windows")
 		markCollectorNeeds(host.Crypto, host.Collector)
 		if p, ok := phps[h.ID]; ok && findings.PackageManager(inv) == "dpkg" {

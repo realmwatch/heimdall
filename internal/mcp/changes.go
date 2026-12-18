@@ -64,6 +64,9 @@ type changeBody struct {
 	URL        string          `json:"url"`
 	At         string          `json:"at"`
 	Detail     string          `json:"detail"`
+	// AptAuth is each host's apt authentication failures on its last
+	// refresh (apt.go): with or without a proposal (no id).
+	AptAuth map[string]aptAuthHost `json:"apt_auth"`
 }
 
 // rateWindow counts each token's reports in the current minute.
@@ -125,9 +128,25 @@ func (s *Server) serveChanges(w http.ResponseWriter, r *http.Request) {
 		unauthorized(w)
 		return
 	}
+	// apt_auth alone: a host-only update, no proposal.
+	auth, msg := s.validateAptAuth(b.AptAuth)
+	if msg != "" {
+		http.Error(w, msg, http.StatusBadRequest)
+		return
+	}
+	if b.ID == "" && b.AptAuth != nil {
+		if !s.recordAptAuth(w, r, orgID, orgSlug, auth) {
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	rep, msg := s.validateChange(b)
 	if msg != "" {
 		http.Error(w, msg, http.StatusBadRequest)
+		return
+	}
+	if !s.recordAptAuth(w, r, orgID, orgSlug, auth) {
 		return
 	}
 	rep.OrgID = orgID

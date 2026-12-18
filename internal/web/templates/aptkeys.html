@@ -1,0 +1,54 @@
+{{define "content"}}{{$csrf := .CSRF}}{{with .Body}}{{$admin := .Admin}}
+<h1>Apt keys</h1>
+{{if .Error}}<p class="alert" role="alert">{{.Error}}</p>{{end}}
+<p class="muted">Repositories whose vendor rotated (or lost) its signing key. Until a server trusts the new key, <code>apt-get update</code> fails for the repository and no updates install there, security ones included; a compromised key still trusted would let whoever has it sign packages that install. Heimdall finds both from which keys apt trusts for which source (collector 0.5.59 on: {{.Reported}} reporting{{with .Unreported}}, {{.}} not yet{{end}}) and from the refresh failures your change-management tool reports. The proposal it drafts is approved by a person before it runs.</p>
+{{range .Rotations}}<section class="card apt-rotation" id="rot-{{.ID}}" aria-labelledby="rot-{{.ID}}-h">
+  <div class="section-head"><h2 id="rot-{{.ID}}-h">{{.RegistrableDomain}} <span class="muted small">{{.ID}} · rev {{.Rev}}</span>{{if .Builtin}} <span class="pill muted" title="Ships with Heimdall; can't be edited">built-in</span>{{end}}</h2>
+  <span class="small">{{if or .Missing .Compromised .Failing}}<span class="pill bad">{{len .Hosts}} host{{if ne (len .Hosts) 1}}s{{end}}</span>{{else}}<span class="pill ok">no host needs it</span>{{end}}</span></div>
+  <dl class="kv small">
+    <dt>Repository</dt><dd><code>{{.RepoURIPrefix}}</code></dd>
+    <dt>New key</dt><dd><code>{{.FPR}}</code> <span class="muted">from</span> <code>{{.KeyURL}}</code> <span class="muted">into</span> <code>{{.KeyringPath}}</code></dd>
+    {{with .CompromisedFPRs}}<dt>Compromised</dt><dd>{{range $i, $f := .}}{{if $i}}, {{end}}<code>{{$f}}</code>{{end}}</dd>{{end}}
+    {{with .IncidentDate}}<dt>Incident</dt><dd>{{.}}</dd>{{end}}
+    {{with .AdvisoryURLs}}<dt>Advisories</dt><dd>{{range $i, $u := .}}{{if $i}} · {{end}}<a href="{{$u}}" target="_blank" rel="noopener noreferrer">{{$u}}</a>{{end}}</dd>{{end}}
+  </dl>
+  {{if .Hosts}}<p class="small">{{with .Missing}}{{.}} missing the key · {{end}}{{with .Compromised}}{{.}} trusting the compromised key · {{end}}{{with .Failing}}{{.}} failing apt-get update{{end}}</p>
+  {{with .BulkLinks}}<p class="row">{{range .}}<a class="button" href="{{.URL}}" target="_blank" rel="noopener noreferrer" title="Opens your change-management tool to draft the new key on these hosts; a person approves it before it runs">Propose for {{.Hosts}} host{{if ne .Hosts 1}}s{{end}} in {{.Org}}</a> {{end}}</p>{{end}}
+  <div class="scroll"><table class="small"><thead><tr><th>Host</th><th>Problem</th><th></th></tr></thead><tbody>{{range .Hosts}}<tr>
+    <td><a href="{{.URL}}">{{.Org}}/{{.Name}}</a></td>
+    <td>{{join .Kinds "; "}}<div class="muted">{{.Detail}}</div></td>
+    <td>{{with .FixURL}}<a class="button secondary" href="{{.}}" target="_blank" rel="noopener noreferrer" title="Opens your change-management tool to draft installing the new key on this host and removing the compromised one; it installs, upgrades and restarts nothing, and a person approves it">Propose</a>{{end}}</td>
+  </tr>{{end}}</tbody></table></div>{{end}}
+  {{if and $admin (not .Builtin)}}<details class="small"><summary>Edit or remove</summary>
+    {{template "aptrotform" (dict "CSRF" $csrf "R" .AptKeyRotation "Comp" (join .CompromisedFPRs "\n") "Adv" (join .AdvisoryURLs "\n") "Edit" true)}}
+    <form method="post" action="/apt-keys/remove"><input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" class="secondary">Remove {{.ID}}</button></form>
+  </details>{{end}}
+</section>{{end}}
+<section class="card" id="apt-other" aria-labelledby="apt-other-h">
+  <h2 id="apt-other-h">Other apt trust problems</h2>
+  {{if .Other}}<div class="scroll"><table class="small"><thead><tr><th>Host</th><th>Problem</th></tr></thead><tbody>{{range .Other}}<tr>
+    <td><a href="{{.URL}}">{{.Org}}/{{.Name}}</a></td>
+    <td><span class="pill {{if eq .Issue.Verdict "info"}}muted{{else}}warn{{end}}">{{.Issue.Title}}</span> {{.Issue.Detail}}</td>
+  </tr>{{end}}</tbody></table></div>
+  <p class="hint">A repository failing authentication with no rotation above usually means its vendor moved to a new key: {{if $admin}}add it below{{else}}a hub admin can add it here{{end}} from the vendor's advisory, with the new key's full fingerprint.</p>
+  {{else}}<p class="muted">None.</p>{{end}}
+</section>
+{{if $admin}}<section class="card" id="apt-add" aria-labelledby="apt-add-h">
+  <h2 id="apt-add-h">Add a key rotation</h2>
+  <p class="muted small">From the vendor's own advisory. The key URL must be https on the repository's own domain, and the fingerprint the key's full 40 hex digits: your change-management tool trusts only a downloaded key with exactly that fingerprint. Every edit makes a new revision, and proposals drafted for an older one won't run.</p>
+  {{template "aptrotform" (dict "CSRF" $csrf "R" .Form "Comp" .FormComp "Adv" .FormAdv "Edit" false)}}
+</section>{{end}}
+{{end}}{{end}}
+
+{{define "aptrotform"}}<form method="post" action="/apt-keys" class="stack apt-rot-form">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  {{if .Edit}}<input type="hidden" name="id" value="{{.R.ID}}">{{else}}<label>ID <input name="id" required maxlength="63" pattern="[a-z0-9][a-z0-9-]{1,62}" placeholder="vendor-2027-01" value="{{.R.ID}}" autocomplete="off"></label>{{end}}
+  <label>Repository URI <input name="repo_uri_prefix" required maxlength="512" placeholder="https://apt.example.com/debian" value="{{.R.RepoURIPrefix}}" autocomplete="off"></label>
+  <label>Key URL <input name="key_url" required maxlength="512" placeholder="https://apt.example.com/key.asc" value="{{.R.KeyURL}}" autocomplete="off"></label>
+  <label>New key's fingerprint <input name="fpr" required maxlength="60" placeholder="40 hex digits" value="{{.R.FPR}}" autocomplete="off" spellcheck="false"></label>
+  <label>Compromised fingerprints <span class="muted">(one a line, if any)</span><textarea name="compromised_fprs" rows="2" spellcheck="false">{{.Comp}}</textarea></label>
+  <label>Keyring <input name="keyring_path" required maxlength="200" placeholder="/usr/share/keyrings/vendor-archive-keyring.gpg" value="{{.R.KeyringPath}}" autocomplete="off"></label>
+  <label>Advisories <span class="muted">(https, one a line)</span><textarea name="advisory_urls" rows="2">{{.Adv}}</textarea></label>
+  <label>Incident date <input name="incident_date" type="date" value="{{.R.IncidentDate}}"></label>
+  <button type="submit">{{if .Edit}}Save a new revision{{else}}Add{{end}}</button>
+</form>{{end}}

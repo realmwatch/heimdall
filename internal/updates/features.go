@@ -20,12 +20,15 @@ const (
 	FeatureCrypto      = "crypto"
 	FeatureLoginKeys   = "login-keys"
 	FeatureTLSTraffic  = "tls-traffic"
+	FeatureAptTrust    = "apt-trust"
 )
 
 // CollectorFeatures are the Linux collector's features by the release that
 // added them, newest first. Each Since is the first tag whose collector
 // sends it (TestCollectorFeatures checks none is past CollectorChanged).
 var CollectorFeatures = []CollectorFeature{
+	{FeatureAptTrust, "apt repository keys", "v0.5.59",
+		"which signing keys apt trusts for which repository, so a vendor's key rotation (apt-get update failing) or a compromised key still trusted shows"},
 	{FeaturePQInventory, "Post-quantum inventory", "v0.5.57",
 		"TLS on mail, database and LDAP ports, VPNs, apt signing keys, apps' public keys, and which certificates certbot can reissue"},
 	{FeatureTLSTraffic, "TLS as negotiated", "v0.5.57",

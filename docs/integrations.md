@@ -182,6 +182,38 @@ Unknown fields are ignored. Responses: `204` stored (also when no host is known,
 - **Proposals Heimdall didn't draft** (`action` and `ref` `null`) appear only on the host's page and the Proposals page.
 - The MCP `host` tool returns the host's `proposals` (newest first: `id`, `action`, `operations`, `state`, `in_flight`, `auto`, `url`, `detail`, `at`, `first_at`, `hosts`) and `proposal_in_flight`, and `patch_candidates` marks what's already under way, so an automated tool doesn't propose twice.
 
+## Apt authentication failures
+
+After every apt refresh on a host, the tool can report which repositories apt couldn't authenticate, on the same endpoint and token, with or without a proposal. Without one (no `id`), it's a host-only update:
+
+```
+POST /api/v1/changes
+Authorization: Bearer hmd_changes_…
+Content-Type: application/json
+
+{
+  "org": "acme",
+  "apt_auth": {
+    "web-01": {
+      "at": "2026-12-17T12:00:00Z",
+      "failures": [
+        {"uri": "https://packages.redis.io/deb", "suite": "noble", "error": "NO_PUBKEY", "key": "1DAFBC586C45B649"}
+      ]
+    }
+  }
+}
+```
+
+| Field | |
+| --- | --- |
+| `apt_auth` | By host name (at most 500): `at` (RFC 3339, when the refresh ran) and `failures` (at most 50, `[]` when every repository authenticated). |
+| `uri` | The repository's http(s) URI, as in the source. |
+| `suite` | Its suite, or empty. |
+| `error` | `NO_PUBKEY` (gpgv), `MISSING_KEY` (sqv's "Missing key"), `EXPKEYSIG` or `BADSIG`. |
+| `key` | The key apt named: a 16-hex key ID or a 40-hex fingerprint, or empty. |
+
+Per host, the report with the newest `at` wins, so resending is harmless; an empty `failures` clears the host's. Hosts Heimdall doesn't know in the org are skipped. `apt_auth` may also ride along on a proposal's report. Each failure becomes an `apt_repo_auth_failed` issue on the host, naming the key rotation that fixes it when one matches ([Apt repository keys](apt-keys.md)). Responses as above: `204`, `400` with what's wrong, `401`, `413`, `429`.
+
 ## Automatic patch proposals
 
 A tool that drafts patching on its own schedule reads **`patch_candidates`** over MCP (the user behind its token needs the viewer role on each org). It returns `generated_at` and, for each visible host that has reported:
@@ -193,7 +225,7 @@ A tool that drafts patching on its own schedule reads **`patch_candidates`** ove
 | `batch` | Its batch in an open patch plan it's not yet done in, or `null`. |
 | `needed` | What it needs, each `{action, urgency, reason, urgent_since, security_count, in_flight}`: `updates.install` (updates are pending; `security_count` of them security), `system.reboot` (a reboot is required and no live patch lets it wait), `kernel.remove` (old kernels are installed) and `collector.upgrade` (the collector is behind). |
 | `in_flight` | A proposal for the host is under way (see [Proposal status](#proposal-status)); each `needed` item's `in_flight` says whether one for that action is. |
-| `blocked_reason` | Why nothing should run on it now, or `null`: an open anomaly (a tripwire: something changed that no one explained), not reporting for longer than `[hosts] stale_after`, or apt's package lists being stale (so pending updates may be incomplete). Check it again right before approving and right before running. |
+| `blocked_reason` | Why nothing should run on it now, or `null`: an open anomaly (a tripwire: something changed that no one explained), not reporting for longer than `[hosts] stale_after`, an apt key rotation it needs first (it starts `apt_key:`; `apt_key_rotations` lists the rotation ids to apply with `apt.repo_key`: until then apt-get update fails, or a compromised key is trusted; see [Apt repository keys](apt-keys.md)), or apt's package lists being stale (so pending updates may be incomplete). Check it again right before approving and right before running. |
 | `last_seen` | Its last report. |
 
 `urgency` is `urgent` when a pending update (for `updates.install`), or the newer kernel a reboot boots (for `system.reboot`), fixes a known-exploited, in-the-news or critical finding; `reason` names the first such finding, and `urgent_since` is when it became urgent: the later of when Heimdall first saw the finding on the host and when it was listed as known-exploited, named in the news or published. Everything else is `routine`. The report webhook says when to look again; poll as well (every 15 minutes is plenty).

@@ -50,7 +50,10 @@ type patchCandidate struct {
 	Needed        []patchNeed `json:"needed"`
 	InFlight      bool        `json:"in_flight"` // any proposal for the host still under way
 	BlockedReason *string     `json:"blocked_reason"`
-	LastSeen      *time.Time  `json:"last_seen"`
+	// AptKeyRotations are the apt key rotations the host needs first
+	// (blocked_reason "apt_key: ..."): apply each with apt.repo_key.
+	AptKeyRotations []string   `json:"apt_key_rotations,omitempty"`
+	LastSeen        *time.Time `json:"last_seen"`
 }
 
 var releaseTag = regexp.MustCompile(`^v\d+\.\d+\.\d+$`)
@@ -233,6 +236,9 @@ func (s *Server) patchCandidates(ctx context.Context, c caller, org string) (map
 		if why := blocked(st, rh, openAnomaly[h.ID], s.cfg.StaleAfter, now); why != "" {
 			pc.BlockedReason = &why
 		}
+		if rh.AptTrust.Blocks() {
+			pc.AptKeyRotations = rh.AptTrust.Rotations
+		}
 		out = append(out, pc)
 	}
 	slices.SortFunc(out, func(a, b patchCandidate) int {
@@ -257,14 +263,18 @@ func urgentKernelSince(h report.Host) time.Time {
 }
 
 // blocked says why nothing should run on the host now ("" when nothing
-// stops it): an open anomaly (a tripwire) or a host that stopped
-// reporting.
+// stops it): an open anomaly (a tripwire), a host that stopped
+// reporting, an apt key rotation it needs (updates fail, or would trust
+// a compromised key) or stale apt lists.
 func blocked(st store.HostState, h report.Host, anomaly string, staleAfter time.Duration, now time.Time) string {
 	switch {
 	case anomaly != "":
 		return "open anomaly: " + anomaly
 	case staleAfter > 0 && now.Sub(h.LastSeen) > staleAfter:
 		return "not reporting since " + h.LastSeen.UTC().Format(time.RFC3339)
+	case h.AptTrust.Blocks():
+		return "apt_key: a repository's signing key rotation needs applying first (" + strings.Join(h.AptTrust.Rotations, ", ") +
+			"): apt-get update fails on it, or a compromised key is still trusted"
 	case h.AptStale:
 		return "apt package lists are stale: pending updates may be incomplete"
 	}

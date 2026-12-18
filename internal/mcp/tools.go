@@ -101,7 +101,7 @@ func (s *Server) registerTools() {
 			"Per host: org, host, env (prod, staging or dev from its environment's name; null when it doesn't say) and env_slug, batch (its batch in an open patch plan, or null), " +
 			"needed (each action: updates.install, system.reboot, kernel.remove or collector.upgrade, with urgency routine or urgent, reason, urgent_since, " +
 			"security_count for updates.install, and in_flight: a proposal for it is under way), in_flight (any proposal under way), " +
-			"blocked_reason (why nothing should run now: an open anomaly, not reporting, stale apt lists; null when nothing blocks it) and last_seen. " +
+			"blocked_reason (why nothing should run now: an open anomaly, not reporting, an apt key rotation it needs first (it starts \"apt_key:\", with apt_key_rotations: the rotation ids to apply with apt.repo_key), stale apt lists; null when nothing blocks it) and last_seen. " +
 			"Urgent: a pending update or reboot fixes a known-exploited, in-the-news or critical finding; urgent_since is when it first became so. Plus generated_at.",
 		schema: obj(map[string]any{"org": orgArg}),
 		run: func(ctx context.Context, c caller, a map[string]any) (any, error) {
@@ -121,6 +121,11 @@ func (s *Server) registerTools() {
 			"vpns (kind, version, count, pq yes/no/unknown, note); items also cover TLS on mail/database/LDAP ports (where is kind:port), VPNs, apt signing keys and apps' public keys (collector 0.5.57 on); " +
 			"null before collector 0.5.52; an issue an older collector leaves untested has needs_collector, the version that would settle it), " +
 			"host.collector (version, behind: upgrading it would change it, and missing_features: what Heimdall can't see on this host until its collector is upgraded, each with key, name, since and blind), " +
+			"apt_trust (which keys apt trusts for which repository, collector 0.5.59 on: keyrings (path, keys: fpr and expires, unreadable), sources (file, uri, suite, components, signed_by, keys, unknown), " +
+			"auth (the last apt refresh's authentication failures a change-management tool reported), rotations (the key rotations this host needs), and issues: " +
+			"kind apt_repo_key_missing or apt_key_compromised (with rotation_id, action apt.repo_key and params id and rev), apt_repo_auth_failed (rotation_id and the action when a rotation matches), " +
+			"apt_key_expired or apt_source_unscoped (no action), each with verdict (compromised, failing, expired, info), title, detail, sources and keyrings; null before collector 0.5.59 with no failures reported; " +
+			"apt_key_rotation has a rotation's definition), " +
 			"proposals (this host's change proposals reported by a change-management tool, and its hand-offs' Amp threads, newest first: id, action, operations, state, in_flight, auto, url, detail, at, first_at, hosts, source tool or amp, pr_url: the pull request an Amp thread opened) and proposal_in_flight, " +
 			"and its machine ID hash. Name it by hostname, or by machine (the hex SHA-256 of \"heimdall-machine:\" and /etc/machine-id).",
 		schema: obj(map[string]any{"host": str("Hostname"), "machine": str("Machine ID hash, instead of host"), "org": orgArg}),
@@ -145,7 +150,7 @@ func (s *Server) registerTools() {
 					if err != nil {
 						return nil, err
 					}
-					return map[string]any{"host": rh, "machine": machine, "findings_truncated": truncated, "node_installs": rh.NodeInstalls(), "crypto": rh.Crypto,
+					return map[string]any{"host": rh, "machine": machine, "findings_truncated": truncated, "node_installs": rh.NodeInstalls(), "crypto": rh.Crypto, "apt_trust": rh.AptTrust,
 						"proposals": proposals, "proposal_in_flight": inFlight}, nil
 				}
 			}
@@ -282,6 +287,7 @@ func (s *Server) registerTools() {
 	})
 	s.registerThreatTools()      // threats.go
 	s.registerCryptoFleetTools() // cryptofleet.go
+	s.registerAptKeyTools()      // aptkeys.go
 }
 
 // hostArg resolves a tool's host or machine argument to a host the caller

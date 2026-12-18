@@ -53,6 +53,7 @@ test-collector: shellcheck
 	collector/test/node-state.sh
 	collector/test/crypto-state.sh
 	collector/test/tls-traffic.sh
+	collector/test/apt-trust.sh
 	collector/test/livepatch-state.sh
 	collector/test/sites-state.sh
 	docker run --rm --user 65534:65534 -v "$(CURDIR)/collector:/opt/heimdall:ro" alpine:3.20 sh /opt/heimdall/test/release-state.sh 'busybox sh'
@@ -64,6 +65,7 @@ test-collector: shellcheck
 	docker run --rm --user 65534:65534 -v "$(CURDIR)/collector:/opt/heimdall:ro" alpine:3.20 sh /opt/heimdall/test/node-state.sh 'busybox sh'
 	docker run --rm --user 65534:65534 -v "$(CURDIR)/collector:/opt/heimdall:ro" alpine:3.20 sh /opt/heimdall/test/crypto-state.sh 'busybox sh'
 	docker run --rm --user 65534:65534 -v "$(CURDIR)/collector:/opt/heimdall:ro" alpine:3.20 sh /opt/heimdall/test/tls-traffic.sh 'busybox sh'
+	docker run --rm --user 65534:65534 -v "$(CURDIR)/collector:/opt/heimdall:ro" alpine:3.20 sh /opt/heimdall/test/apt-trust.sh 'busybox sh'
 	docker run --rm --user 65534:65534 -v "$(CURDIR)/collector:/opt/heimdall:ro" alpine:3.20 sh /opt/heimdall/test/livepatch-state.sh 'busybox sh'
 	docker run --rm --user 65534:65534 -v "$(CURDIR)/collector:/opt/heimdall:ro" alpine:3.20 sh /opt/heimdall/test/site-branches.sh 'busybox sh'
 	docker run --rm -v "$(CURDIR)/collector:/opt/heimdall:ro" alpine:3.20 sh /opt/heimdall/test/set-hub.sh

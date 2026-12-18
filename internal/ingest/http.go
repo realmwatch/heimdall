@@ -295,6 +295,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.recordPHP(r.Context(), log, host, r)                       // php.go
 		h.recordNode(r.Context(), log, host, r)                      // node.go
 		h.recordCrypto(r.Context(), log, host, r)                    // crypto.go
+		h.recordAptTrust(r.Context(), log, host, r)                  // apttrust.go
 		h.recordApt(r.Context(), log, host, r)                       // php.go
 		h.recordLivepatch(r.Context(), log, host, r)                 // livepatch.go
 		h.recordSSH(r.Context(), log, host, r)                       // ssh.go

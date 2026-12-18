@@ -127,6 +127,7 @@
   </details>
 </section>{{end}}
 {{with .Report.Crypto}}{{template "cryptocard" (dict "C" . "Links" $.Body.CryptoLinks "CBOM" (print (hostURL $.Body.Org $.Body.Name) "/cbom.json"))}}{{end}}
+{{with .Report.AptTrust}}{{template "apttrustcard" (dict "T" . "Links" $.Body.AptLinks)}}{{end}}
 {{template "aitriage" .AI}}
 
 {{if .News}}
