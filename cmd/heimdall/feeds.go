@@ -13,6 +13,7 @@ import (
 	"github.com/realmwatch/heimdall/internal/feeds/eol"
 	"github.com/realmwatch/heimdall/internal/feeds/epss"
 	"github.com/realmwatch/heimdall/internal/feeds/osv"
+	"github.com/realmwatch/heimdall/internal/feeds/releases"
 	"github.com/realmwatch/heimdall/internal/findings"
 	"github.com/realmwatch/heimdall/internal/netx"
 	"github.com/realmwatch/heimdall/internal/report"
@@ -37,8 +38,10 @@ func newSyncer(cfg config.Config, s *store.Store, log *slog.Logger) *findings.Sy
 		EOL:    &eol.Client{HTTP: httpc},
 		EPSS:   &epss.Client{HTTP: httpc},
 		Feeds:  cfg.Feeds,
-		Now:    time.Now,
-		Log:    log,
+		// Releases: off unless cfg.Feeds.Releases (Run checks it).
+		Releases: &releases.Client{HTTP: httpc},
+		Now:      time.Now,
+		Log:      log,
 	}
 	s2.Retention.For, s2.Retention.Min = cfg.Hosts.KeepFor.Duration, cfg.Hosts.KeepMin
 	if cfg.Feeds.PHP {

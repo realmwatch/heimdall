@@ -341,6 +341,7 @@ type EOLCycle struct {
 	EOL            *time.Time
 	EOLReached     bool
 	Latest         string
+	LatestDate     *time.Time
 }
 
 // ReplaceEOL swaps in fresh cycles for one product.
@@ -361,9 +362,9 @@ func (s *Store) ReplaceEOL(ctx context.Context, product string, cycles []EOLCycl
 				eol = sql.NullString{String: "reached", Valid: true}
 			}
 			if _, err := tx.ExecContext(ctx, `
-				INSERT OR IGNORE INTO eol_cycles (product, cycle, release_date, support_until, eol_date, latest)
-				VALUES (?, ?, ?, ?, ?, ?)`, product, c.Cycle, date(c.ReleaseDate), date(c.SupportUntil), eol,
-				nullString(c.Latest)); err != nil {
+				INSERT OR IGNORE INTO eol_cycles (product, cycle, release_date, support_until, eol_date, latest, latest_date)
+				VALUES (?, ?, ?, ?, ?, ?, ?)`, product, c.Cycle, date(c.ReleaseDate), date(c.SupportUntil), eol,
+				nullString(c.Latest), date(c.LatestDate)); err != nil {
 				return err
 			}
 		}
@@ -374,7 +375,7 @@ func (s *Store) ReplaceEOL(ctx context.Context, product string, cycles []EOLCycl
 // EOLCycles returns stored cycles for a product.
 func (s *Store) EOLCycles(ctx context.Context, product string) ([]EOLCycle, error) {
 	rows, err := s.rd.QueryContext(ctx, `
-		SELECT cycle, release_date, support_until, eol_date, coalesce(latest, '')
+		SELECT cycle, release_date, support_until, eol_date, coalesce(latest, ''), latest_date
 		FROM eol_cycles WHERE product = ?`, product)
 	if err != nil {
 		return nil, err
@@ -393,12 +394,12 @@ func (s *Store) EOLCycles(ctx context.Context, product string) ([]EOLCycle, erro
 	var out []EOLCycle
 	for rows.Next() {
 		var c EOLCycle
-		var rel, sup, eol sql.NullString
-		if err := rows.Scan(&c.Cycle, &rel, &sup, &eol, &c.Latest); err != nil {
+		var rel, sup, eol, latest sql.NullString
+		if err := rows.Scan(&c.Cycle, &rel, &sup, &eol, &c.Latest, &latest); err != nil {
 			return nil, err
 		}
 		c.Product = product
-		c.ReleaseDate, c.SupportUntil, c.EOL = parse(rel), parse(sup), parse(eol)
+		c.ReleaseDate, c.SupportUntil, c.EOL, c.LatestDate = parse(rel), parse(sup), parse(eol), parse(latest)
 		c.EOLReached = eol.String == "reached"
 		out = append(out, c)
 	}

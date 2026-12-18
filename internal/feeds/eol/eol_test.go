@@ -73,6 +73,9 @@ func TestProductFixtures(t *testing.T) {
 	if jammy.ReleaseDate == nil || jammy.Latest == "" {
 		t.Errorf("22.04 missing release date or latest: %+v", jammy)
 	}
+	if noble := find(t, cycles, "24.04"); noble.Latest != "24.04.5" || noble.LatestDate == nil || !noble.LatestDate.Equal(day("2026-09-10")) {
+		t.Errorf("24.04's latest release and its date: %+v", noble)
+	}
 
 	for _, p := range []string{ProductAlpine, ProductPHP, ProductLaravel} {
 		cycles, err := c.Product(t.Context(), p)

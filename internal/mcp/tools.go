@@ -110,6 +110,9 @@ func (s *Server) registerTools() {
 	})
 	s.add("host", tool{
 		description: "One host: OS and lifecycle, runtimes, finding counts and top findings, sites, containers, last check-in, " +
+			"how new its versions are (host.os_release_dates and each runtime's release: branch, released, latest and latest_date in the branch, " +
+			"behind (newer releases in the branch; -1 when one is out but they can't be counted), newest, new (newest and out under 14 days), " +
+			"distro_build (the distro patches it without changing the upstream version, so it's never called behind)), " +
 			"release_leftovers (apt sources and packages an in-place release upgrade left, and what loads them), " +
 			"node_installs (every Node.js binary: path, version, major, kind apt/opt/nvm/other, whether it runs, the sites using it; each site has node_bin, node_version and node_requirement), " +
 			"crypto (the cryptographic inventory: every algorithm its SSH and served TLS use, each with area, where, family, status ok/legacy/weak, " +

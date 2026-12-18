@@ -594,3 +594,46 @@ document.addEventListener("DOMContentLoaded", function () {
   var hint = document.querySelector(".install-hint");
   if (hint && navigator.standalone === true) hint.remove();
 });
+
+// Release tooltips (relver): CSS shows one on hover or keyboard focus; a
+// tap or click pins it open until the next tap elsewhere, Escape or a
+// scroll. Each is placed in the viewport when shown, so a table that
+// scrolls sideways doesn't clip it.
+document.addEventListener("DOMContentLoaded", function () {
+  var open = null;
+  function place(rel) {
+    var tip = rel.querySelector(".relv-tip"), btn = rel.querySelector(".relv-btn");
+    if (!tip || !btn) return;
+    tip.classList.add("placed");
+    var r = btn.getBoundingClientRect(), vw = window.innerWidth, vh = window.innerHeight;
+    var w = Math.min(340, vw * 0.86);
+    tip.style.left = Math.max(8, Math.min(r.left, vw - w - 8)) + "px";
+    tip.style.top = (r.bottom + 4) + "px";
+    var h = tip.getBoundingClientRect().height;
+    if (h && r.bottom + 4 + h > vh && r.top - 4 - h > 0) tip.style.top = (r.top - 4 - h) + "px";
+  }
+  function close() {
+    if (!open) return;
+    open.classList.remove("open");
+    open.querySelector(".relv-btn").setAttribute("aria-expanded", "false");
+    open = null;
+  }
+  document.querySelectorAll(".relv").forEach(function (rel) {
+    var btn = rel.querySelector(".relv-btn");
+    if (!btn) return;
+    rel.addEventListener("mouseenter", function () { place(rel); });
+    btn.addEventListener("focus", function () { place(rel); });
+    btn.addEventListener("click", function (ev) {
+      ev.stopPropagation();
+      if (open === rel) { close(); return; }
+      close();
+      rel.classList.add("open");
+      btn.setAttribute("aria-expanded", "true");
+      open = rel;
+      place(rel);
+    });
+  });
+  document.addEventListener("click", function (ev) { if (open && !open.contains(ev.target)) close(); });
+  document.addEventListener("keydown", function (ev) { if (ev.key === "Escape") close(); });
+  window.addEventListener("scroll", close, true);
+});

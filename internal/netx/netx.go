@@ -30,6 +30,11 @@ var FeedHosts = []string{
 	"raw.githubusercontent.com",
 	// PHP's advisories, from php-src's repository (GitHub's REST API).
 	"api.github.com",
+	// Release dates (internal/feeds/releases): PHP's, Node.js's and
+	// Python's own release lists.
+	"www.php.net",
+	"nodejs.org",
+	"www.python.org",
 }
 
 // ReleaseHosts are where the hub checks for newer releases (version only).

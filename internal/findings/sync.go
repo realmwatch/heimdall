@@ -16,6 +16,7 @@ import (
 	"github.com/realmwatch/heimdall/internal/feeds/eol"
 	"github.com/realmwatch/heimdall/internal/feeds/epss"
 	"github.com/realmwatch/heimdall/internal/feeds/kev"
+	"github.com/realmwatch/heimdall/internal/feeds/releases"
 	"github.com/realmwatch/heimdall/internal/netx"
 	"github.com/realmwatch/heimdall/internal/snapshot"
 	"github.com/realmwatch/heimdall/internal/store"
@@ -28,7 +29,9 @@ type Syncer struct {
 	Engine *Engine
 	EOL    *eol.Client
 	EPSS   *epss.Client
-	KEVURL string // kev.DefaultURL if empty
+	// Releases dates every release of the runtimes hosts run (nil: off).
+	Releases *releases.Client
+	KEVURL   string // kev.DefaultURL if empty
 	// NginxURL is nginx.org's advisory list (nginx.DefaultURL if empty).
 	NginxURL string
 	// PHPURL is PHP's advisory list (php.DefaultURL if empty), read with
@@ -45,7 +48,7 @@ type Syncer struct {
 	}
 }
 
-// Run syncs KEV, endoflife.date, nginx.org, PHP and OSV in turn. A failing feed doesn't
+// Run syncs KEV, endoflife.date, release dates, nginx.org, PHP and OSV in turn. A failing feed doesn't
 // stop the others; all errors are returned together.
 func (s *Syncer) Run(ctx context.Context) error {
 	var errs []error
@@ -67,6 +70,7 @@ func (s *Syncer) Run(ctx context.Context) error {
 	}
 	run("kev", s.Feeds.KEV, s.syncKEV)
 	run("endoflife", s.Feeds.EndOfLife, s.syncEOL)
+	run("releases", s.Feeds.Releases && s.Releases != nil, s.syncReleases)
 	// nginx.org's and PHP's advisories are stored before findings are
 	// recomputed.
 	run("nginx", s.Feeds.Nginx && s.Feeds.OSV, s.syncUpstream)
@@ -134,9 +138,36 @@ func (s *Syncer) fetchEOL(ctx context.Context, products []string) error {
 		rows := make([]store.EOLCycle, len(cycles))
 		for i, c := range cycles {
 			rows[i] = store.EOLCycle{Product: p, Cycle: c.Cycle, ReleaseDate: c.ReleaseDate,
-				SupportUntil: c.SupportUntil, EOL: c.EOL, EOLReached: c.EOLReached, Latest: c.Latest}
+				SupportUntil: c.SupportUntil, EOL: c.EOL, EOLReached: c.EOLReached, Latest: c.Latest, LatestDate: c.LatestDate}
 		}
 		if err := s.Store.ReplaceEOL(ctx, p, rows); err != nil {
+			return err
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// syncReleases fetches the release lists of the runtimes hosts run.
+func (s *Syncer) syncReleases(ctx context.Context) error {
+	products, err := s.neededEOLProducts(ctx)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, p := range products {
+		if !releases.Supported(p) {
+			continue
+		}
+		rs, err := s.Releases.Product(ctx, p)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		rows := make([]store.ReleaseDate, len(rs))
+		for i, r := range rs {
+			rows[i] = store.ReleaseDate{Version: r.Version, Released: r.Date}
+		}
+		if err := s.Store.ReplaceReleaseDates(ctx, p, rows); err != nil {
 			return err
 		}
 	}

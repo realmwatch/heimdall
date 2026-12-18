@@ -401,3 +401,7 @@ its pending updates are likely incomplete (report.AptStaleAfter). */}}
   {{if .Upgrades}}<p class="gap-propose">{{$multi := gt (len .Upgrades) 1}}{{range .Upgrades}}<a class="button change-btn collector-upgrade-bulk" href="{{.URL}}" target="_blank" rel="noopener noreferrer" title="Opens your change-management tool, which drafts upgrading the collector on {{if eq .Hosts 1}}this host{{else}}these {{.Hosts}} hosts{{end}}">Propose collector upgrade{{if $multi}} · {{.Org}}{{end}} ({{.Hosts}})</a> {{end}}</p>
   {{else}}<p class="small muted gap-hint">On each server: <code>sudo heimdall-collect upgrade</code> (it keeps the server's settings, and reinstalls the login watch where it's on).</p>{{end}}
 </section>{{end}}{{end}}
+
+{{/* relver: a version with its release tooltip (relVer, relver.go): a
+     button that shows it on hover, focus or tap, plus its marker. */}}
+{{define "relver"}}<span class="relv{{with .Class}} {{.}}{{end}}">{{if .Lines}}<button type="button" class="relv-btn" aria-describedby="{{.ID}}" aria-expanded="false">{{.Label}}</button><span class="relv-tip" role="tooltip" id="{{.ID}}">{{range .Lines}}<span>{{.}}</span>{{end}}</span>{{else}}{{.Label}}{{end}}{{with .Marker}} <span class="pill {{if eq . "new"}}ok{{else}}warn{{end}} relv-mark" title="{{$.MarkerTitle}}">{{.}}</span>{{end}}</span>{{end}}

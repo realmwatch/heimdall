@@ -53,7 +53,7 @@ func TestHostPageNginx(t *testing.T) {
 	}
 	body := e.get("/hosts/acme/web-01", signedIn(e)).Body.String()
 	for _, want := range []string{
-		`<strong>nginx</strong>`, `rt-v rt-v-outdated`, `>1.30.6</span>`,
+		`<strong>nginx</strong>`, `rt-v rt-v-outdated`, `>1.30.6</button><span class="relv-tip" role="tooltip"`, // its status note is the tooltip
 		`>restart needed</a>`, `>HTTP/2 on</a>`, `id="nginx-h"`, `on</strong> in 2 of 4 server blocks`,
 		`>nginx.org</a>`, `>HTTP/2 on</span>`,
 	} {

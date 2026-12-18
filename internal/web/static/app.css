@@ -1545,3 +1545,24 @@ a.proposed:hover, a.proposed:focus-visible { opacity: 1; }
 /* A site's Amp hand-off threads (ampthreads.go). */
 .amp-threads { margin: 0 0 1rem; display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; }
 .amp-thread { white-space: nowrap; }
+
+/* Release tooltips (relver in partials.html): a version shows when it came
+   out on hover, keyboard focus or tap. app.js places it in the viewport. */
+.relv { position: relative; }
+.relv-btn { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: help; text-decoration: underline dotted; text-underline-offset: 3px; text-align: left; }
+.relv-cli > .relv-btn { font-weight: 600; }
+.relv-tip {
+  display: none; position: absolute; left: 0; top: calc(100% + 4px); z-index: 50; width: max-content; max-width: min(340px, 86vw);
+  padding: 8px 10px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 8px;
+  box-shadow: var(--shadow); font-size: 13px; font-weight: 400; line-height: 1.4; white-space: normal;
+}
+.relv-tip.placed { position: fixed; }
+.relv-tip > span { display: block; }
+.relv-tip > span + span { margin-top: 4px; }
+.relv:hover > .relv-tip, .relv-btn:focus-visible + .relv-tip, .relv.open > .relv-tip { display: block; }
+.relv-mark { margin-left: 2px; }
+.inventory td { vertical-align: top; }
+.inventory th a { color: inherit; text-decoration: none; }
+.inventory th a[aria-current] { text-decoration: underline; }
+.inv-ver + .inv-ver { margin-top: 3px; }
+.inv-chips { margin-top: -6px; }
