@@ -1,0 +1,50 @@
+{{define "content"}}{{with .Body}}
+<div class="head">
+  <h1>Inventory</h1>
+  <span class="muted head-sub">{{if .Filtered}}{{len .Rows}} of {{.Total}}{{else}}{{.Total}}{{end}}</span>
+  {{if .ShowOrgs}}
+  <form method="get" action="/inventory" class="filter">
+    {{with .Sort}}<input type="hidden" name="sort" value="{{.}}">{{end}}
+    <label>Org
+      <select name="org">
+        <option value="">All</option>
+        {{range .Orgs}}<option value="{{.Slug}}"{{if eq .Slug $.Body.Org}} selected{{end}}>{{.Name}}</option>{{end}}
+      </select>
+    </label>
+    <button type="submit">Filter</button>
+  </form>
+  {{end}}
+</div>
+<p class="lede">Each host's OS, kernel, runtimes and collector. Hover over or tap a version to see when it came out and the newest release in its branch: <span class="pill ok">new</span> is the newest, out in the last 14 days, and <span class="pill warn">behind</span> means a newer release is out. A distro's own build isn't marked behind, because the distro backports fixes without changing the version.</p>
+{{if .Total}}
+<nav class="filter-chips quick" aria-label="Show only">
+  {{range .Onlys}}<a href="{{.Href}}"{{if .Current}} aria-current="true"{{end}}>{{.Label}} <span>{{.Count}}</span></a>{{end}}
+  {{with .Clear}}<a href="{{.}}" title="Remove every filter">clear filters <span aria-hidden="true">✕</span></a>{{end}}
+</nav>
+{{if .OSChips}}<nav class="filter-chips inv-chips" aria-label="Operating system">{{range .OSChips}}<a href="{{.Href}}"{{if .Current}} aria-current="true"{{end}}>{{.Label}} <span>{{.Count}}</span></a>{{end}}</nav>{{end}}
+{{range .Cols}}{{if .Chips}}<nav class="filter-chips inv-chips" aria-label="{{.Label}} branch">{{range .Chips}}<a href="{{.Href}}"{{if .Current}} aria-current="true"{{end}}>{{.Label}} <span>{{.Count}}</span></a>{{end}}</nav>{{end}}{{end}}
+{{end}}
+{{if .Rows}}
+<div class="scroll"><table class="inventory cards-sm">
+  <thead><tr>
+    <th><a href="{{.HostSort}}"{{if not .Sort}} aria-current="true"{{end}}>Host</a></th>
+    <th><a href="{{.OSSort}}"{{if eq .Sort "os"}} aria-current="true"{{end}}>OS</a></th>
+    <th><a href="{{.KernelSort}}"{{if eq .Sort "kernel"}} aria-current="true"{{end}}>Kernel</a></th>
+    {{range .Cols}}<th><a href="{{.Href}}"{{if .Current}} aria-current="true"{{end}} title="Sort by the newest installed, oldest first">{{.Label}}</a></th>{{end}}
+    <th><a href="{{.CollectorSort}}"{{if eq .Sort "collector"}} aria-current="true"{{end}}>Collector</a></th>
+  </tr></thead>
+  <tbody>
+  {{range .Rows}}{{$row := .}}
+  <tr>
+    <td class="full"><a href="{{.URL}}">{{.Name}}</a>{{if $.Body.ShowOrgs}} <span class="muted small">{{.Org}}</span>{{end}}{{with .Env}} <span class="env-chip" title="Environment">{{.}}</span>{{end}}</td>
+    <td data-label="OS">{{template "relver" .OS}}{{$s := lifeState .OSLife}}{{if or (eq $s "eol") (eq $s "soon")}} {{template "lifepill" .OSLife}}{{end}}</td>
+    <td data-label="Kernel"><span class="small">{{.Kernel}}</span></td>
+    {{range $i, $c := $.Body.Cols}}<td data-label="{{$c.Label}}"{{if not (index $row.Cells $i)}} class="zero"{{end}}>{{range index $row.Cells $i}}<div class="inv-ver">{{template "relver" .}}</div>{{else}}<span class="muted">–</span>{{end}}</td>{{end}}
+    <td data-label="Collector">{{with .Collector}}{{.}}{{if $row.CollectorBehind}} <span class="pill warn" title="Upgrading it would change it: sudo heimdall-collect upgrade">behind</span>{{end}}{{else}}<span class="muted">–</span>{{end}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table></div>
+{{else if .Total}}<p class="empty">No host matches these filters.</p>
+{{else}}<p class="empty">No host has reported yet.</p>{{end}}
+{{end}}{{end}}

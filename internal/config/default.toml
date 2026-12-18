@@ -58,6 +58,7 @@ epss          = true
 endoflife     = true
 nginx         = true      # nginx.org's own advisories (needs osv)
 php           = true      # PHP's own advisories, for Ondřej Surý's builds (needs osv; sudo heimdall feeds set-github-token raises GitHub's rate limit)
+releases      = true      # when each PHP, Node.js and Python version came out (php.net, nodejs.org, python.org)
 
 [hosts]
 stale_after        = "72h"

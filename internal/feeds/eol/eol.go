@@ -32,6 +32,7 @@ type Cycle struct {
 	EOL            *time.Time // security support end; nil if none announced
 	EOLReached     bool       // true when the feed says EOL without a date
 	Latest         string
+	LatestDate     *time.Time // when Latest came out, if the feed says
 }
 
 type Client struct {
@@ -56,7 +57,8 @@ type productResponse struct {
 			IsEOL       *bool   `json:"isEol"`
 			EOLFrom     *string `json:"eolFrom"`
 			Latest      *struct {
-				Name string `json:"name"`
+				Name string  `json:"name"`
+				Date *string `json:"date"`
 			} `json:"latest"`
 		} `json:"releases"`
 	} `json:"result"`
@@ -104,6 +106,9 @@ func (c *Client) Product(ctx context.Context, product string) ([]Cycle, error) {
 		cy.EOLReached = cy.EOL == nil && r.IsEOL != nil && *r.IsEOL
 		if r.Latest != nil && latestRe.MatchString(r.Latest.Name) {
 			cy.Latest = r.Latest.Name
+			if cy.LatestDate = parse(r.Latest.Date); bad { // a bad date only loses the date
+				cy.LatestDate, bad = nil, false
+			}
 		}
 		cycles = append(cycles, cy)
 	}

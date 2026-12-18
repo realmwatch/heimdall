@@ -470,6 +470,10 @@ type Feeds struct {
 	// PHP: the PHP project's own advisories (php-src's, on GitHub),
 	// matched against third-party PHP builds such as Ondřej Surý's.
 	PHP bool `toml:"php"`
+	// Releases: when each PHP, Node.js and Python version came out
+	// (php.net, nodejs.org, python.org), for the version tooltips on
+	// /inventory and host pages.
+	Releases bool `toml:"releases"`
 }
 
 type Hosts struct {
@@ -510,6 +514,7 @@ func Default() Config {
 			EndOfLife:    true,
 			Nginx:        true,
 			PHP:          true,
+			Releases:     true,
 		},
 		Hosts:   Hosts{StaleAfter: Duration{72 * time.Hour}, AlertAfter: Duration{3 * time.Hour}, KeepFor: Duration{180 * 24 * time.Hour}, KeepMin: 30},
 		Notify:  Notify{SMTPPort: 587, WebhookFormat: "slack", AlertAnomalies: true},

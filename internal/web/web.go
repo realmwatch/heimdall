@@ -254,6 +254,7 @@ func New(cfg Config, st *store.Store, a Authenticator, search SearchFunc, log *s
 	mux.HandleFunc("GET /crypto", s.requireAuth(s.withScope(s.cryptoPage)))           // crypto inventory (crypto.go)
 	mux.HandleFunc("GET /crypto/cbom.json", s.requireAuth(s.withScope(s.cryptoCBOM))) // the inventory as a CBOM (cryptopolicy.go)
 	mux.HandleFunc("POST /crypto/policy", s.requireAuth(s.cryptoPolicySet))           // an org's post-quantum policy
+	mux.HandleFunc("GET /inventory", s.requireAuth(s.withScope(s.inventoryPage)))     // versions across the fleet (inventory.go)
 	mux.HandleFunc("GET /apt-keys", s.requireAuth(s.aptKeysPage))                     // apt repository key rotations (aptkeys.go)
 	mux.HandleFunc("POST /apt-keys", s.requireAuth(s.aptKeysSave))
 	mux.HandleFunc("POST /apt-keys/remove", s.requireAuth(s.aptKeysRemove))
@@ -701,6 +702,7 @@ func parsePages() (map[string]*template.Template, error) {
 	names = append(names, "updates")                             // Admin > Updates (upgrades.go)
 	names = append(names, "crypto")                              // crypto inventory (crypto.go)
 	names = append(names, "aptkeys")                             // apt key rotations (aptkeys.go)
+	names = append(names, "inventory")                           // versions across the fleet (inventory.go)
 	pages := make(map[string]*template.Template, len(names))
 	for _, n := range names {
 		t, err := template.New(n).Funcs(funcs).ParseFS(templatesFS, "templates/layout.html", "templates/partials.html", "templates/ai.html", "templates/"+n+".html")
@@ -857,6 +859,8 @@ var funcs = template.FuncMap{
 	"hotEPSS": func(e float64) bool { return e >= store.WatchEPSS },
 	// rtName is how the host page names a runtime (endoflife.date's slug
 	// otherwise).
+	"relver":  relVer,
+	"rtLabel": rtLabel,
 	"rtName": func(name string) string {
 		if name == "apache-http-server" {
 			return "apache"

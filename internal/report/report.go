@@ -31,12 +31,15 @@ type Report struct {
 }
 
 type Host struct {
-	Org        string      `json:"org"`
-	Name       string      `json:"host"`
-	OS         string      `json:"os"`
-	LastSeen   time.Time   `json:"last_seen"`
-	Ecosystem  string      `json:"ecosystem"` // "" if vulnerability matching isn't supported for this OS
-	OSLife     *Lifecycle  `json:"os_lifecycle,omitempty"`
+	Org       string     `json:"org"`
+	Name      string     `json:"host"`
+	OS        string     `json:"os"`
+	LastSeen  time.Time  `json:"last_seen"`
+	Ecosystem string     `json:"ecosystem"` // "" if vulnerability matching isn't supported for this OS
+	OSLife    *Lifecycle `json:"os_lifecycle,omitempty"`
+	// OSRelease is when the OS release came out and its newest point
+	// release (release.go); nil when endoflife.date doesn't know it.
+	OSRelease  *Release    `json:"os_release_dates,omitempty"`
 	Runtimes   []Runtime   `json:"runtimes"`
 	Counts     Counts      `json:"counts"` // all findings, OS and sites
 	Findings   []Finding   `json:"findings"`
@@ -199,6 +202,9 @@ type Runtime struct {
 	// on its own schedule ("Ubuntu"), when upstream's end-of-life dates
 	// don't apply to it (nginx, and the Python python3 runs).
 	DistroBuild string `json:"distro_build,omitempty"`
+	// Release is when this version came out, and how many newer ones are
+	// out in its branch (release.go); nil when the hub knows nothing.
+	Release *Release `json:"release,omitempty"`
 }
 
 type Counts struct {
@@ -383,11 +389,23 @@ func Build(ctx context.Context, st *store.Store, f Filter, now time.Time) (*Repo
 		out := make([]eol.Cycle, len(rows))
 		for i, c := range rows {
 			out[i] = eol.Cycle{Product: product, Cycle: c.Cycle, ReleaseDate: c.ReleaseDate,
-				SupportUntil: c.SupportUntil, EOL: c.EOL, EOLReached: c.EOLReached, Latest: c.Latest}
+				SupportUntil: c.SupportUntil, EOL: c.EOL, EOLReached: c.EOLReached, Latest: c.Latest, LatestDate: c.LatestDate}
 		}
 		eolCache[product] = out
 		return out, nil
 	}
+	dateCache := map[string][]store.ReleaseDate{}
+	relInfo := releaseData{cycles: cycles, now: now, dates: func(product string) ([]store.ReleaseDate, error) {
+		if d, ok := dateCache[product]; ok {
+			return d, nil
+		}
+		d, err := st.ReleaseDates(ctx, product)
+		if err != nil {
+			return nil, err
+		}
+		dateCache[product] = d
+		return d, nil
+	}}
 	lifecycle := func(product, cycle string) (*Lifecycle, error) {
 		cs, err := cycles(product)
 		if err != nil {
@@ -531,6 +549,22 @@ func Build(ctx context.Context, st *store.Store, f Filter, now time.Time) (*Repo
 		}
 		if err := nodeRuntimes(&host, nodes[h.ID], lifecycle, cycles); err != nil {
 			return nil, err
+		}
+		if product, cycle, ok := eol.OSCycle(inv.OSID, inv.OSVersion, inv.OSIDLike); ok {
+			if host.OSRelease, err = relInfo.os(product, cycle, inv.OSPretty); err != nil {
+				return nil, err
+			}
+		}
+		pkgVersion := make(map[string]string, len(inv.Packages))
+		for _, p := range inv.Packages {
+			pkgVersion[p.Name] = p.Version
+		}
+		for i := range host.Runtimes {
+			rt := &host.Runtimes[i]
+			distro := releaseDistro(*rt, pkgVersion, origins, host.Ecosystem)
+			if rt.Release, err = relInfo.runtime(rt.Name, rt.Version, distro); err != nil {
+				return nil, err
+			}
 		}
 		if c, ok := cryptos[h.ID]; ok {
 			pk := cryptoinv.Packages{OSID: inv.OSID, OSVersion: inv.OSVersion, Policy: policies[h.OrgID]}

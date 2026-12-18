@@ -127,6 +127,7 @@ Most PHP apps are a site on a shared box, so Heimdall inventories **sites**, not
 
 ### Fleet views
 - **Dashboard:** hosts by risk, KEV hits, EOL systems, hosts with pending reboots, and stale hosts that haven't checked in for N days
+- **Inventory:** every host's OS, kernel, runtimes (PHP, Node.js, Python, nginx, Apache) and collector in one table; hover over or tap a version to see when it came out and the newest release in its branch, with **new** and **behind** markers (a distro's own build is never called behind). See [Inventory](docs/inventory.md)
 - **Search:** queries such as "every host running `openssl` < `3.0.13`" or "which hosts still have PHP 8.1?"
 - **Reports:** a summary you can print or export (per org on multi-org installs)
 - **Drift:** compare hosts that should match, e.g. all `web` nodes in `prod`
@@ -397,6 +398,7 @@ epss = true
 endoflife = true
 nginx = true         # nginx.org's own advisories (needs osv)
 php = true           # PHP's own advisories, for Surý's builds (needs osv)
+releases = true      # when each PHP, Node.js and Python version came out (docs/inventory.md)
 
 [hosts]
 stale_after = "72h"
@@ -634,7 +636,7 @@ internal/store/      SQLite schema, migrations, org-scoped queries
 internal/ingest/     strict decoding, validation, normalization
 internal/auth/       passwords, TOTP, sessions, CSRF, rate limiting
 internal/auth/entra/ OIDC code+PKCE flow, JWKS cache, ID token validation
-internal/feeds/      OSV, KEV, EPSS, endoflife.date, nginx.org, PHP clients
+internal/feeds/      OSV, KEV, EPSS, endoflife.date, nginx.org, PHP, release-date clients
 internal/match/      version comparison (dpkg, rpm, apk, semver)
 internal/web/        handlers, templates, static assets
 collector/collect.sh
